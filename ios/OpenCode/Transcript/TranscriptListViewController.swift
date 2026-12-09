@@ -869,8 +869,13 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
       collectionView.contentInset.top = top.contentTop
       collectionView.ocTopEdgeEffectIsHidden = true
     }
-    // iOS 26 draws its bottom edge as a gray slab under the floating composer.
-    collectionView.ocBottomEdgeEffectIsHidden = true
+    // iOS 26 draws its bottom edge as a gray slab under the floating composer;
+    // iOS 27 keeps UIKit's edge.
+    if #available(iOS 27.0, *) {
+      collectionView.ocBottomEdgeEffectIsHidden = false
+    } else {
+      collectionView.ocBottomEdgeEffectIsHidden = true
+    }
     collectionView.verticalScrollIndicatorInsets.top = collectionView.contentInset.top
     syncEmptyCellHeightIfNeeded()
   }

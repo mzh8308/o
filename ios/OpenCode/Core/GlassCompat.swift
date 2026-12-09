@@ -1,15 +1,17 @@
 import SwiftUI
+import UIKit
 
-/// iOS 18 fallback for the Liquid Glass APIs the app was written against.
+/// Liquid Glass on iOS 26, and a native material on iOS 18.
 ///
-/// The UI uses `Glass`, `glassEffect`, `GlassEffectContainer`, `glassEffectID`,
-/// `glassEffectTransition` and `glassEffectUnion`, which only exist on iOS 26.
-/// On iOS 18 the same call sites render a thin material in the same shape,
-/// tint and interaction affordances, so no call site needs an availability
-/// check.
+/// The UI is written against `Glass`, `glassEffect`, `GlassEffectContainer`,
+/// `glassEffectID`, `glassEffectTransition` and `glassEffectUnion`. Every
+/// helper here forwards to the real API behind `#available(iOS 26)` and falls
+/// back to the platform's own material below it: no call site needs a version
+/// check, and iOS 26 keeps its native glass and morphs.
 struct OCGlass {
   enum Kind: Equatable {
     case regular
+    /// No glass at all, so a view stays mounted through a morph.
     case identity
   }
 
@@ -24,7 +26,6 @@ struct OCGlass {
   }
 
   static let regular = OCGlass()
-  /// No glass at all, so a view stays mounted through a morph.
   static let identity = OCGlass(kind: .identity)
 
   func tint(_ color: Color?) -> OCGlass {
@@ -38,17 +39,33 @@ struct OCGlass {
     glass.isInteractive = enabled
     return glass
   }
+
+  @available(iOS 26.0, *)
+  var native: Glass {
+    if kind == .identity { return .identity }
+    let base = tintColor.map { Glass.regular.tint($0) } ?? Glass.regular
+    return isInteractive ? base.interactive() : base
+  }
 }
 
 /// Stand-in for `GlassEffectTransition`.
-struct OCGlassTransition {
-  static let identity = OCGlassTransition()
-  static let materialize = OCGlassTransition()
-  static let matchedGeometry = OCGlassTransition()
+enum OCGlassTransition {
+  case identity
+  case materialize
+  case matchedGeometry
+
+  @available(iOS 26.0, *)
+  var native: GlassEffectTransition {
+    switch self {
+    case .identity: .identity
+    case .materialize: .materialize
+    case .matchedGeometry: .matchedGeometry
+    }
+  }
 }
 
-/// Stand-in for `GlassEffectContainer`. The container only coordinates morphing
-/// between glass surfaces; the material fallback has nothing to coordinate.
+/// `GlassEffectContainer` on iOS 26; the content on iOS 18, where there is no
+/// glass morph to coordinate.
 struct OCGlassEffectContainer<Content: View>: View {
   var spacing: CGFloat
   let content: () -> Content
@@ -58,27 +75,61 @@ struct OCGlassEffectContainer<Content: View>: View {
     self.content = content
   }
 
-  var body: some View { content() }
+  var body: some View {
+    if #available(iOS 26.0, *) {
+      GlassEffectContainer(spacing: spacing) { content() }
+    } else {
+      content()
+    }
+  }
 }
 
 extension View {
+  @ViewBuilder
   func ocGlassEffect<S: Shape>(_ glass: OCGlass = .regular, in shape: S) -> some View {
-    modifier(OCGlassModifier(glass: glass, shape: shape))
+    if #available(iOS 26.0, *) {
+      glassEffect(glass.native, in: shape)
+    } else {
+      modifier(OCGlassModifier(glass: glass, shape: shape))
+    }
   }
 
-  func ocGlassEffectID<ID: Hashable>(_ id: ID, in namespace: Namespace.ID) -> some View { self }
+  @ViewBuilder
+  func ocGlassEffectID<ID: Hashable>(_ id: ID, in namespace: Namespace.ID) -> some View {
+    if #available(iOS 26.0, *) {
+      glassEffectID(id, in: namespace)
+    } else {
+      self
+    }
+  }
 
-  func ocGlassEffectTransition(_ transition: OCGlassTransition) -> some View { self }
+  @ViewBuilder
+  func ocGlassEffectTransition(_ transition: OCGlassTransition) -> some View {
+    if #available(iOS 26.0, *) {
+      glassEffectTransition(transition.native)
+    } else {
+      self
+    }
+  }
 
-  func ocGlassEffectUnion<ID: Hashable>(id: ID, namespace: Namespace.ID) -> some View { self }
+  @ViewBuilder
+  func ocGlassEffectUnion<ID: Hashable>(id: ID, namespace: Namespace.ID) -> some View {
+    if #available(iOS 26.0, *) {
+      glassEffectUnion(id: id, namespace: namespace)
+    } else {
+      self
+    }
+  }
 }
 
+/// The iOS 18 fallback: the platform's material in the control's shape, with
+/// the caller's tint and the system's Reduce Transparency behavior. No stroke
+/// and no synthetic highlight, so it reads as a standard iOS 18 surface.
 private struct OCGlassModifier<S: Shape>: ViewModifier {
   let glass: OCGlass
   let shape: S
 
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-  @Environment(\.colorScheme) private var colorScheme
 
   func body(content: Content) -> some View {
     content.background {
@@ -89,15 +140,11 @@ private struct OCGlassModifier<S: Shape>: ViewModifier {
           if reduceTransparency {
             shape.fill(Color(.secondarySystemBackground))
           } else {
-            shape.fill(Material.ultraThinMaterial)
+            shape.fill(Material.regularMaterial)
           }
           if let tintColor = glass.tintColor {
-            shape.fill(tintColor.opacity(reduceTransparency ? 0.35 : 0.22))
+            shape.fill(tintColor)
           }
-          shape.stroke(
-            Color.white.opacity(colorScheme == .dark ? 0.16 : 0.35),
-            lineWidth: 0.5
-          )
         }
       }
     }

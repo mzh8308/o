@@ -937,9 +937,10 @@ struct SessionHeaderStyleTests {
 #endif
 
   @MainActor @Test func transcriptListHidesTheSystemBottomEdgeEffectOnlyOnIOS26() throws {
+    // iOS 18 has no system edge effect: the compat getters report it hidden.
+    let hasSystemEdge = if #available(iOS 26.0, *) { true } else { false }
     // iOS 27 keeps UIKit's bottom edge under the composer, as before the iOS 26 fix.
-    var hidesBottomEdge = false
-    if #unavailable(iOS 27) { hidesBottomEdge = true }
+    let hidesBottomEdge = if #available(iOS 27.0, *) { false } else { true }
     let (controller, configuration, list, window) = try makeTranscriptListHarness(id: "bottom-edge", snapshot: true)
     defer { window.isHidden = true }
 
@@ -949,8 +950,8 @@ struct SessionHeaderStyleTests {
       revealDistance: 0
     )
     controller.update(configuration: configuration, composerHeight: 62, top: systemTop, reduceMotion: false, jumpRequest: 0)
-    #expect(!list.topEdgeEffect.isHidden)
-    #expect(list.bottomEdgeEffect.isHidden == hidesBottomEdge)
+    #expect(list.ocTopEdgeEffectIsHidden == !hasSystemEdge)
+    #expect(list.ocBottomEdgeEffectIsHidden == hidesBottomEdge)
 
     let appBlurTop = SessionHeaderStyle.Resolved.TranscriptTop(
       contentTop: 60,
@@ -958,8 +959,8 @@ struct SessionHeaderStyleTests {
       revealDistance: 24
     )
     controller.update(configuration: configuration, composerHeight: 62, top: appBlurTop, reduceMotion: false, jumpRequest: 0)
-    #expect(list.topEdgeEffect.isHidden)
-    #expect(list.bottomEdgeEffect.isHidden == hidesBottomEdge)
+    #expect(list.ocTopEdgeEffectIsHidden)
+    #expect(list.ocBottomEdgeEffectIsHidden == hidesBottomEdge)
   }
 
   @Test func tuningTabsKeepTheirWholeHitTargetOnScreen() {

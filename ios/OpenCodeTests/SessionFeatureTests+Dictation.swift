@@ -112,6 +112,8 @@ extension SessionFeatureTests {
     /// What reached the model, one value per buffer.
     let heard = LockIsolated<[Int16]>([])
     let results = LockIsolated<AsyncThrowingStream<DictationResult, Error>.Continuation?>(nil)
+    /// A stop/cancel arriving before the model starts still ends its stream.
+    let ended = LockIsolated(false)
     let modelLoaded = LiveDictationTests.Gate()
     let permitted: LiveDictationTests.Gate
 
@@ -146,6 +148,7 @@ extension SessionFeatureTests {
               self.modelsStarted.withValue { $0 += 1 }
               let (results, continuation) = AsyncThrowingStream<DictationResult, Error>.makeStream()
               self.results.setValue(continuation)
+              if self.ended.value { continuation.finish() }
               input.connect { buffer in
                 guard buffer.frameLength > 0 else { return }
                 let sample = withExtendedLifetime(buffer) {
@@ -157,8 +160,14 @@ extension SessionFeatureTests {
               }
               return results
             },
-            finish: { self.results.value?.finish() },
-            cancel: { self.results.value?.finish() }
+            finish: {
+              self.ended.setValue(true)
+              self.results.value?.finish()
+            },
+            cancel: {
+              self.ended.setValue(true)
+              self.results.value?.finish()
+            }
           )
         }
       ))

@@ -9,6 +9,10 @@ enum OCScrollEdgeEffectStyle: String {
 /// iOS 18 fallback for the iOS 26 scroll edge effect APIs. Before iOS 26 a
 /// scroll view has no system edge effect to show or configure, so every
 /// getter reports the effect as hidden and every setter is a no-op.
+///
+/// The getter contract is deliberate: below iOS 26 `true` means "there is no
+/// system edge", and callers already treat that as "the app draws its own
+/// edge". Keep that in mind when adding a caller.
 extension UIScrollView {
   var ocTopEdgeEffectIsHidden: Bool {
     get {

@@ -273,10 +273,22 @@ private final class LocationPermission: NSObject, CLLocationManagerDelegate {
       return await withCheckedContinuation { continuation in
         self.continuation = continuation
         manager.requestWhenInUseAuthorization()
+        // A missing Info.plist key, a swallowed prompt, or an app in the
+        // background leaves the callback silent; don't hang the composer.
+        Task { @MainActor [weak self] in
+          try? await Task.sleep(for: .seconds(15))
+          self?.resolve(false)
+        }
       }
     @unknown default:
       return false
     }
+  }
+
+  private func resolve(_ granted: Bool) {
+    guard let continuation else { return }
+    self.continuation = nil
+    continuation.resume(returning: granted)
   }
 
   nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -285,8 +297,7 @@ private final class LocationPermission: NSObject, CLLocationManagerDelegate {
     let granted = status == .authorizedWhenInUse || status == .authorizedAlways
     // The manager is created on the main actor, so its delegate calls arrive there.
     MainActor.assumeIsolated {
-      continuation?.resume(returning: granted)
-      continuation = nil
+      resolve(granted)
     }
   }
 }

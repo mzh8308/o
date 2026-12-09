@@ -9,8 +9,8 @@ nonisolated enum GlassGeometry {
 }
 
 extension View {
-  /// Liquid Glass, optionally tinted or interactive. On iOS 18 this renders the
-  /// material fallback in `GlassCompat.swift`.
+  /// Liquid Glass, optionally tinted or interactive: the system glass on
+  /// iOS 26, the native material fallback in `GlassCompat.swift` on iOS 18.
   func openCodeGlass<S: Shape>(in shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
     var glass = OCGlass.regular
     if let tint { glass = glass.tint(tint) }
@@ -20,14 +20,26 @@ extension View {
 
   /// Native prominent glass. Keeping this here prevents custom blue rectangles
   /// from drifting away from the platform's interaction and accessibility states.
+  @ViewBuilder
   func openCodePrimaryButton() -> some View {
-    buttonStyle(.borderedProminent)
-      .controlSize(.large)
+    if #available(iOS 26.0, *) {
+      buttonStyle(.glassProminent)
+        .controlSize(.large)
+    } else {
+      buttonStyle(.borderedProminent)
+        .controlSize(.large)
+    }
   }
 
   /// Neutral companion to the primary action.
+  @ViewBuilder
   func openCodeSecondaryButton() -> some View {
-    buttonStyle(.bordered)
-      .controlSize(.large)
+    if #available(iOS 26.0, *) {
+      buttonStyle(.glass)
+        .controlSize(.large)
+    } else {
+      buttonStyle(.bordered)
+        .controlSize(.large)
+    }
   }
 }

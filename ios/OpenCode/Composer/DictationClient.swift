@@ -239,12 +239,14 @@ nonisolated enum DictationLatency {
 nonisolated enum DictationError: Error, LocalizedError {
   case microphoneDenied
   case localeUnsupported
+  case onDeviceUnavailable
   case audioFormatUnavailable
 
   var errorDescription: String? {
     switch self {
     case .microphoneDenied: "Microphone or speech recognition access is off for OpenCode. Enable it in Settings."
     case .localeUnsupported: "Dictation isn’t available for your language yet."
+    case .onDeviceUnavailable: "Dictation on this device doesn’t support offline recognition for your language."
     case .audioFormatUnavailable: "Dictation couldn’t start an audio session."
     }
   }
@@ -341,18 +343,29 @@ nonisolated private enum SpeechAuthorization {
 /// streams cumulative transcripts; `LiveDictation` expects each element to
 /// carry the whole transcript so far, which is exactly what it gets.
 nonisolated final class SpeechModel: @unchecked Sendable {
+  private struct State: @unchecked Sendable {
+    var request: SFSpeechAudioBufferRecognitionRequest?
+    var task: SFSpeechRecognitionTask?
+  }
+
   private let recognizer: SFSpeechRecognizer
-  private var request: SFSpeechAudioBufferRecognitionRequest?
-  private var task: SFSpeechRecognitionTask?
+  /// Read from the audio thread while `start` and `finish` run on the
+  /// dictation actor, so the pair lives behind one lock.
+  private let state = Mutex(State())
 
   private init(recognizer: SFSpeechRecognizer) {
     self.recognizer = recognizer
   }
 
   static func load() async throws -> DictationModel {
-    let locale = bestLocale()
-    guard let recognizer = SFSpeechRecognizer(locale: locale) else {
+    guard let locale = bestLocale(),
+          let recognizer = SFSpeechRecognizer(locale: locale) else {
       throw DictationError.localeUnsupported
+    }
+    // The app promises dictation audio never leaves the phone; without an
+    // on-device model the request would go to Apple's servers instead.
+    guard recognizer.supportsOnDeviceRecognition else {
+      throw DictationError.onDeviceUnavailable
     }
     let model = SpeechModel(recognizer: recognizer)
     return DictationModel(
@@ -367,9 +380,10 @@ nonisolated final class SpeechModel: @unchecked Sendable {
     request.shouldReportPartialResults = true
     request.taskHint = .dictation
     request.addsPunctuation = true
-    self.request = request
+    request.requiresOnDeviceRecognition = true
+    state.withLock { $0.request = request }
     return AsyncThrowingStream { continuation in
-      guard let request = self.request else {
+      guard let request = self.state.withLock({ $0.request }) else {
         continuation.finish()
         return
       }
@@ -384,31 +398,46 @@ nonisolated final class SpeechModel: @unchecked Sendable {
           continuation.finish()
         }
       }
-      self.task = task
-      input.connect { buffer in self.request?.append(buffer) }
-      continuation.onTermination = { [self] _ in self.task?.cancel() }
+      self.state.withLock { $0.task = task }
+      input.connect { buffer in self.state.withLock { $0.request }?.append(buffer) }
+      continuation.onTermination = { [self] _ in
+        state.withLock { state in
+          state.task?.cancel()
+          state.request?.endAudio()
+        }
+      }
     }
   }
 
   private func finish() {
-    request?.endAudio()
+    state.withLock { $0.request }?.endAudio()
   }
 
   private func cancel() {
+    let (task, request) = state.withLock { ($0.task, $0.request) }
     task?.cancel()
     request?.endAudio()
   }
 
-  private static func bestLocale() -> Locale {
+  /// The first locale the recognizer can run entirely on device, so the
+  /// privacy promise holds; `supportedLocales` alone includes server-only
+  /// languages.
+  private static func bestLocale() -> Locale? {
     let supported = SFSpeechRecognizer.supportedLocales()
     let current = Locale.current
-    if supported.contains(where: { $0.identifier == current.identifier }) { return current }
+    var candidates: [Locale] = [current]
     if let sameLanguage = supported.first(where: {
       $0.language.languageCode == current.language.languageCode
     }) {
-      return sameLanguage
+      candidates.append(sameLanguage)
     }
-    return Locale(identifier: "en-US")
+    if let english = supported.first(where: { $0.identifier == "en-US" }) {
+      candidates.append(english)
+    }
+    candidates.append(contentsOf: supported)
+    return candidates.first {
+      SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true
+    }
   }
 }
 
