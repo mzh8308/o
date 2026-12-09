@@ -30,7 +30,7 @@ struct SessionMediaView: View {
             ToolbarItem(placement: .topBarLeading) { layoutToggle }
           }
           ToolbarItem(placement: .topBarTrailing) {
-            Button(role: .close) { dismiss() }
+            Button(role: .ocClose) { dismiss() }
               .accessibilityIdentifier("session-media-close")
           }
         }

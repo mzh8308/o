@@ -95,7 +95,7 @@ extension View {
   }
 
   @ViewBuilder
-  func ocGlassEffectID<ID: Hashable>(_ id: ID, in namespace: Namespace.ID) -> some View {
+  func ocGlassEffectID<ID: Hashable & Sendable>(_ id: ID, in namespace: Namespace.ID) -> some View {
     if #available(iOS 26.0, *) {
       glassEffectID(id, in: namespace)
     } else {
@@ -113,12 +113,20 @@ extension View {
   }
 
   @ViewBuilder
-  func ocGlassEffectUnion<ID: Hashable>(id: ID, namespace: Namespace.ID) -> some View {
+  func ocGlassEffectUnion<ID: Hashable & Sendable>(id: ID, namespace: Namespace.ID) -> some View {
     if #available(iOS 26.0, *) {
       glassEffectUnion(id: id, namespace: namespace)
     } else {
       self
     }
+  }
+}
+
+extension ButtonRole {
+  /// `ButtonRole.close` arrived in iOS 26; before it, cancellation is the
+  /// system's closest treatment for a sheet's X.
+  static var ocClose: ButtonRole {
+    if #available(iOS 26.0, *) { .close } else { .cancel }
   }
 }
 
