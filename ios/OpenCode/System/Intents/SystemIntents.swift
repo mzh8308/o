@@ -7,6 +7,9 @@ import Foundation
 struct OpenSessionIntent: OpenIntent {
   static let title: LocalizedStringResource = "Open Session"
   static let description = IntentDescription("Opens a session in OpenCode.")
+  /// Opens the app before iOS 26; `supportedModes` replaces it there.
+  static let openAppWhenRun = true
+  @available(iOS 26.0, *)
   static let supportedModes: IntentModes = .foreground
 
   @Parameter(title: "Session")
@@ -27,6 +30,9 @@ struct OpenSessionIntent: OpenIntent {
 struct NewSessionIntent: AppIntent {
   static let title: LocalizedStringResource = "New Session"
   static let description = IntentDescription("Starts a new session in OpenCode.")
+  /// Opens the app before iOS 26; `supportedModes` replaces it there.
+  static let openAppWhenRun = true
+  @available(iOS 26.0, *)
   static let supportedModes: IntentModes = .foreground
 
   @Parameter(title: "Project")
@@ -50,6 +56,9 @@ struct NewSessionIntent: AppIntent {
 struct StartVoiceCallIntent: AppIntent {
   static let title: LocalizedStringResource = "Start Voice Call"
   static let description = IntentDescription("Starts a voice call with OpenCode in a session. Without a session, the call starts in the one you viewed last.")
+  /// Opens the app before iOS 26; `supportedModes` replaces it there.
+  static let openAppWhenRun = true
+  @available(iOS 26.0, *)
   static let supportedModes: IntentModes = .foreground
 
   @Parameter(title: "Session")
@@ -84,6 +93,10 @@ struct StartVoiceCallIntent: AppIntent {
 struct StartBackgroundVoiceCallIntent: AudioRecordingIntent, LiveActivityIntent {
   static let title: LocalizedStringResource = "Start Voice Call in Background"
   static let description = IntentDescription("Starts a voice call with OpenCode without opening the app. The call shows in the Dynamic Island and on the Lock Screen.")
+  /// Before iOS 26 there is no background continuation, so the app opens
+  /// instead; `supportedModes` allows the background start there.
+  static let openAppWhenRun = true
+  @available(iOS 26.0, *)
   static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
 
   /// How long the call has to reach Connecting before the app opens instead.
@@ -104,6 +117,12 @@ struct StartBackgroundVoiceCallIntent: AudioRecordingIntent, LiveActivityIntent 
 
   func perform() async throws -> some IntentResult {
     guard let action = (session ?? .lastViewed(in: nil)).action(startsCall: true, origin: .backgroundShortcut) else { return .result() }
+    guard #available(iOS 26.0, *) else {
+      // No background continuation before iOS 26: the app opens
+      // (`openAppWhenRun`) and starts the call there.
+      SystemActionInbox.shared.post(action)
+      return .result()
+    }
     let activity = VoiceLiveActivityClient.liveValue
     guard ExperimentalFeatures.liveValue(.backgroundCallIntent),
           SystemActionInbox.shared.isListening,
