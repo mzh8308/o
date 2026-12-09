@@ -45,6 +45,10 @@ jobs:
       - name: Archive (unsigned)
         working-directory: ios
         run: |
+          # `-jobs 3` + batch mode: the standard macOS runner has ~7 GB of RAM
+          # and the main target is ~420k lines of Swift. The default
+          # parallelism makes swift-frontend get killed with no diagnostics
+          # ("Failed frontend command" and nothing else).
           xcodebuild archive \
             -project OpenCode.xcodeproj \
             -scheme OpenCode \
@@ -52,6 +56,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/OpenCode.xcarchive" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -jobs 3 \
+            SWIFT_COMPILATION_MODE=batch \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
