@@ -169,7 +169,12 @@ nonisolated struct ComposerAutocompleteState: Equatable, Sendable {
   }
 }
 
-@CasePathable
+// No `@CasePathable` here: nothing in the app takes a case path into this
+// action (it is matched with `switch` / `case let` only), and the macro's
+// generated extension does not inherit `nonisolated` under
+// `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, so its `CasePathable`
+// conformance lands on the main actor and fails to compile in the
+// nonisolated reducer.
 nonisolated enum ComposerAutocompleteAction: Equatable, Sendable {
   case catalogLoaded(
     directoryKey: String,
