@@ -130,6 +130,29 @@ extension ButtonRole {
   }
 }
 
+/// A sheet's toolbar X.
+///
+/// Both `ButtonRole.close` and the label-less `Button(role:action:)` are
+/// iOS 26, so a bare `Button(role: .ocClose)` still resolves to an
+/// unavailable initializer below it. iOS 26 keeps the system's own close
+/// button; earlier releases draw the same xmark the system would.
+struct OCCloseButton: View {
+  var action: () -> Void
+
+  var body: some View {
+    if #available(iOS 26.0, *) {
+      Button(role: .close) { action() }
+    } else {
+      Button(action: { action() }) {
+        Image(systemName: "xmark")
+      }
+      // `ButtonRole.close` carries the label on iOS 26; the drawn xmark needs
+      // its own.
+      .accessibilityLabel(Text("Close"))
+    }
+  }
+}
+
 /// The iOS 18 fallback: the platform's material in the control's shape, with
 /// the caller's tint and the system's Reduce Transparency behavior. No stroke
 /// and no synthetic highlight, so it reads as a standard iOS 18 surface.

@@ -285,7 +285,7 @@ struct MediaReferenceTests {
     }
     defer { inboxFixture.close() }
 
-    let inputs = try await try await OpenCodeClient.liveValue.pendingInputs(inboxFixture.server, "ses_1")
+    let inputs = try await OpenCodeClient.liveValue.pendingInputs(inboxFixture.server, "ses_1")
     #expect(inputs.count == 1)
     #expect(inputs[0].images.count == 2)
     #expect(inputs[0].images[0].mediaHash == Self.hashA)
@@ -563,7 +563,7 @@ struct MediaReferenceTests {
     }
     defer { fixture.close() }
 
-    let response200 = try await try await MediaReferenceLoader.liveFetch(server: fixture.server, hash: Self.hashA)
+    let response200 = try await MediaReferenceLoader.liveFetch(server: fixture.server, hash: Self.hashA)
     #expect(response200.statusCode == 200)
     #expect(response200.data == Data("raw-bytes".utf8))
 

@@ -70,11 +70,13 @@ actor LiveDictation {
   /// The next press's model, loading or loaded. A press takes it, and its
   /// end starts loading the next.
   private var warm: Task<DictationModel, Error>?
-  /// When background prewarming (`prepare()`) fails with `localeUnsupported`,
-  /// skip repeating the `supportedLocales` XPC query on every session switch
-  /// while `Locale.current.identifier` is unchanged; explicit mic presses
-  /// still call `warmModel()` directly and can recover.
-  private var prepareUnsupportedLocale: String?
+  /// When background prewarming (`prepare()`) fails for a reason that cannot
+  /// change until the locale or the installed speech models do — no recognizer
+  /// for the language, or none that runs on device — skip repeating the
+  /// `supportedLocales` XPC query on every session switch while
+  /// `Locale.current.identifier` is unchanged; explicit mic presses still call
+  /// `warmModel()` directly and can recover.
+  private var prepareBlockedLocale: String?
 
   init(engine: DictationEngine) {
     self.engine = engine
@@ -85,12 +87,14 @@ actor LiveDictation {
   /// voice call may own the session then (TestFlight 177).
   func prepare() async {
     let locale = Locale.current.identifier
-    guard prepareUnsupportedLocale != locale else { return }
+    guard prepareBlockedLocale != locale else { return }
     do {
       _ = try await warmModel().value
-      prepareUnsupportedLocale = nil
+      prepareBlockedLocale = nil
     } catch DictationError.localeUnsupported {
-      prepareUnsupportedLocale = locale
+      prepareBlockedLocale = locale
+    } catch DictationError.onDeviceUnavailable {
+      prepareBlockedLocale = locale
     } catch {}
   }
 

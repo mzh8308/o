@@ -421,20 +421,18 @@ nonisolated final class SpeechModel: @unchecked Sendable {
 
   /// The first locale the recognizer can run entirely on device, so the
   /// privacy promise holds; `supportedLocales` alone includes server-only
-  /// languages.
+  /// languages. Stays inside the device's own language: transcribing Mandarin
+  /// with an English model yields gibberish, so having no on-device model at
+  /// all is a hard failure rather than a silent switch.
   private static func bestLocale() -> Locale? {
     let supported = SFSpeechRecognizer.supportedLocales()
     let current = Locale.current
-    var candidates: [Locale] = [current]
-    if let sameLanguage = supported.first(where: {
-      $0.language.languageCode == current.language.languageCode
-    }) {
-      candidates.append(sameLanguage)
-    }
-    if let english = supported.first(where: { $0.identifier == "en-US" }) {
-      candidates.append(english)
-    }
-    candidates.append(contentsOf: supported)
+    let language = current.language.languageCode
+    // Same-language variants only — `en-GB` may lack a model where `en-US`
+    // has one — and each identifier once: every probe is an XPC round trip.
+    var seen = Set<String>()
+    let candidates = ([current] + supported.filter { $0.language.languageCode == language })
+      .filter { seen.insert($0.identifier).inserted }
     return candidates.first {
       SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true
     }

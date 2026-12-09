@@ -263,7 +263,7 @@ private struct WelcomeOtherWays: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
-          Button(role: .ocClose) { store.isShowingOtherWays = false }
+          OCCloseButton { store.isShowingOtherWays = false }
         }
       }
     }
