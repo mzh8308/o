@@ -220,7 +220,7 @@ actor LiveDictation {
     recording.load = load
     do {
       let model = try await load.value
-      prepareUnsupportedLocale = nil
+      prepareBlockedLocale = nil
       // Cancelled while it loaded: `release` handed the load back for the
       // next press, which may be using its model already.
       guard recording.load == load, !recording.input.isDiscarded, let format = recording.capture?.format else {

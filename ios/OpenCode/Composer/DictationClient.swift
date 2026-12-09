@@ -369,7 +369,7 @@ nonisolated final class SpeechModel: @unchecked Sendable {
     }
     let model = SpeechModel(recognizer: recognizer)
     return DictationModel(
-      start: { input, _ in model.start(input) },
+      start: { input, _ in try await model.start(input) },
       finish: { model.finish() },
       cancel: { model.cancel() }
     )

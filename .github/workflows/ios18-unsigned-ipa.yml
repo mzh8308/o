@@ -42,6 +42,39 @@ jobs:
             -project OpenCode.xcodeproj \
             -scheme OpenCode
 
+      - name: Typecheck whole module (collect every error)
+        working-directory: ios
+        run: |
+          # Batch mode stops at the first failing batch, so each run only
+          # reports a slice of the errors. Whole-module, unoptimized, one job:
+          # every file is primary at once, so one run lists them all.
+          set +e
+          xcodebuild build \
+            -project OpenCode.xcodeproj \
+            -scheme OpenCode \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -jobs 1 \
+            SWIFT_COMPILATION_MODE=wholemodule \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            > "$RUNNER_TEMP/typecheck.log" 2>&1
+          status=$?
+          set -e
+          errors=$(grep -c "error:" "$RUNNER_TEMP/typecheck.log" || true)
+          echo "typecheck exit=$status errors=$errors"
+          if [ "$status" -ne 0 ] && [ "$errors" -gt 0 ]; then
+            grep "error:" "$RUNNER_TEMP/typecheck.log" | sed -E 's#^.*/ios/#ios/#' | sort -u
+            exit "$status"
+          fi
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::Whole-module typecheck died without diagnostics (likely out of memory); continuing with the batched archive."
+            tail -40 "$RUNNER_TEMP/typecheck.log"
+          fi
+
       - name: Archive (unsigned)
         working-directory: ios
         run: |
