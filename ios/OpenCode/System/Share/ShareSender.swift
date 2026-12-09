@@ -246,9 +246,12 @@ nonisolated struct ShareSender: Sendable {
 
   /// The first of the server's other addresses to answer `/api/info`.
   private func answeringAddress() async -> String? {
+    // Bind `self` explicitly and before `candidates`: Swift 6 treats a local
+    // declared anywhere in the body as captured by earlier closures, so the
+    // filter below would otherwise capture `server` before its declaration.
+    let transport = self.transport
+    let server = self.server
     let candidates = server.candidateURLs.filter { $0 != server.url }
-    let transport = transport
-    let server = server
     return await withTaskGroup(of: String?.self) { group in
       for candidate in candidates {
         group.addTask {
