@@ -60,7 +60,7 @@ struct MCPServersTray: View {
     }
     .animation(Motion.layout.animation(reduceMotion: reduceMotion), value: servers)
     .navigationTitle("MCP Servers")
-    .navigationSubtitle("\(connected) of \(servers.count) connected")
+    .ocNavigationSubtitle("\(connected) of \(servers.count) connected")
     .navigationBarTitleDisplayMode(.inline)
     .navigationDestination(for: String.self) { name in
       MCPServerTray(store: store, name: name)
@@ -259,7 +259,7 @@ struct AccountsTray: View {
       if accounts.isEmpty { ContentUnavailableView("No Accounts", systemImage: "person.crop.circle") }
     }
     .navigationTitle("Accounts")
-    .navigationSubtitle("Sign-ins this server holds")
+    .ocNavigationSubtitle("Sign-ins this server holds")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar { CloseButton() }
   }
@@ -317,8 +317,22 @@ struct SkillsTray: View {
     }
     .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search Skills")
     .navigationTitle("Skills")
-    .navigationSubtitle("\(skills.count) on this server")
+    .ocNavigationSubtitle("\(skills.count) on this server")
     .navigationBarTitleDisplayMode(.inline)
     .toolbar { CloseButton() }
+  }
+}
+
+extension View {
+  /// `navigationSubtitle` arrived in iOS 26. Before it the navigation bar has
+  /// no subtitle slot, and cramming the count into the title would push it to
+  /// an ellipsis on narrow phones, so iOS 18 simply shows the title alone.
+  @ViewBuilder
+  func ocNavigationSubtitle(_ subtitle: String) -> some View {
+    if #available(iOS 26.0, *) {
+      navigationSubtitle(subtitle)
+    } else {
+      self
+    }
   }
 }

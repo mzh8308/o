@@ -306,10 +306,12 @@ final class SettingsNavigator: NSObject {
 
   private func installSwipe() {
     guard let navigationController else { return }
-    let systemRecognizers = [
-      navigationController.interactiveContentPopGestureRecognizer,
-      navigationController.interactivePopGestureRecognizer,
-    ].compactMap { $0 }
+    // `interactiveContentPopGestureRecognizer` is iOS 26 only; on 18 the
+    // plain `interactivePopGestureRecognizer` is the whole system back swipe.
+    var systemRecognizers = [navigationController.interactivePopGestureRecognizer].compactMap { $0 }
+    if #available(iOS 26.0, *) {
+      systemRecognizers += [navigationController.interactiveContentPopGestureRecognizer].compactMap { $0 }
+    }
     for recognizer in systemRecognizers {
       if let gate = SystemBackSwipeGate.install(on: recognizer), !gates.contains(where: { $0 === gate }) { gates.append(gate) }
     }

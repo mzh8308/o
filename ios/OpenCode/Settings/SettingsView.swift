@@ -892,7 +892,9 @@ struct AdvancedSettingsView: View {
     if store.keySource.isPhoneKey {
       Button {
         withAnimation(Motion.layout.animation(reduceMotion: reducedMotion)) {
-          store.send(.keyRowTapped)
+          // `send` returns a StoreTask; discard it so `withAnimation` infers
+          // `Result == Void` and matches the Button action signature.
+          _ = store.send(.keyRowTapped)
         }
       } label: {
         Group {
