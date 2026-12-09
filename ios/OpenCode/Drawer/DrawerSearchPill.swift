@@ -24,7 +24,7 @@ struct DrawerSearchPill: View {
   private static let glyphWidth: CGFloat = 20
   /// Space between the open search field capsule and the circular × button.
   private static let cancelGap: CGFloat = 10
-  /// Merge threshold for `GlassEffectContainer` so the × droplet fuses with
+  /// Merge threshold for `OCGlassEffectContainer` so the × droplet fuses with
   /// and separates from the search capsule during the morph.
   private static let glassSpacing: CGFloat = 12
 
@@ -40,7 +40,7 @@ struct DrawerSearchPill: View {
 
   var body: some View {
     let isSearching = state.isSearching
-    GlassEffectContainer(spacing: Self.glassSpacing) {
+    OCGlassEffectContainer(spacing: Self.glassSpacing) {
       HStack(spacing: Self.cancelGap) {
         searchCapsule(isSearching: isSearching)
         if isSearching {
@@ -123,8 +123,8 @@ struct DrawerSearchPill: View {
     // rest, say) is new glass, which dematerializes and appears again
     // rather than morphing.
     .openCodeGlass(in: .capsule, interactive: true)
-    .glassEffectID("search", in: glassNamespace)
-    .glassEffectTransition(reducedMotion ? .materialize : .matchedGeometry)
+    .ocGlassEffectID("search", in: glassNamespace)
+    .ocGlassEffectTransition(reducedMotion ? .materialize : .matchedGeometry)
     .openCodeTapTarget(minSize: Self.size)
     // The button at rest; opened, the magnifier and the field's padding
     // focus the field.
@@ -156,8 +156,8 @@ struct DrawerSearchPill: View {
         .foregroundStyle(.primary)
         .frame(width: Self.size, height: Self.size)
         .openCodeGlass(in: .circle, interactive: true)
-        .glassEffectID("cancel", in: glassNamespace)
-        .glassEffectTransition(reducedMotion ? .materialize : .matchedGeometry)
+        .ocGlassEffectID("cancel", in: glassNamespace)
+        .ocGlassEffectTransition(reducedMotion ? .materialize : .matchedGeometry)
         .openCodeTapTarget(minSize: Self.size)
     }
     .buttonStyle(.plain)

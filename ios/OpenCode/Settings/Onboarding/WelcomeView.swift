@@ -90,7 +90,7 @@ struct WelcomeView: View {
     HStack {
       Button("Back", systemImage: "chevron.backward") { store.send(.backTapped) }
         .labelStyle(.iconOnly)
-        .buttonStyle(.glass)
+        .buttonStyle(.bordered)
         .buttonBorderShape(.circle)
         .controlSize(.large)
         .opacity(pairing ? 1 : 0)
@@ -100,7 +100,7 @@ struct WelcomeView: View {
       if store.isPreview {
         Button("Close", systemImage: "xmark") { store.send(.closeTapped) }
           .labelStyle(.iconOnly)
-          .buttonStyle(.glass)
+          .buttonStyle(.bordered)
           .buttonBorderShape(.circle)
           .controlSize(.large)
           .accessibilityIdentifier("welcome-close")

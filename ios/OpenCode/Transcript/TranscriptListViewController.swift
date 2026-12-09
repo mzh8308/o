@@ -862,15 +862,15 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
       // that gives a negative inset.
       additionalSafeAreaInsets.top = edge.pocket
       collectionView.contentInset.top = top.contentTop - edge.pocket
-      collectionView.topEdgeEffect.style = edge.isHard ? .hard : .soft
-      collectionView.topEdgeEffect.isHidden = false
+      collectionView.ocTopEdgeEffectStyle = edge.isHard ? .hard : .soft
+      collectionView.ocTopEdgeEffectIsHidden = false
     } else {
       additionalSafeAreaInsets.top = 0
       collectionView.contentInset.top = top.contentTop
-      collectionView.topEdgeEffect.isHidden = true
+      collectionView.ocTopEdgeEffectIsHidden = true
     }
     // iOS 26 draws its bottom edge as a gray slab under the floating composer.
-    if #unavailable(iOS 27) { collectionView.bottomEdgeEffect.isHidden = true }
+    collectionView.ocBottomEdgeEffectIsHidden = true
     collectionView.verticalScrollIndicatorInsets.top = collectionView.contentInset.top
     syncEmptyCellHeightIfNeeded()
   }

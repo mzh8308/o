@@ -18,7 +18,7 @@ struct CatchUpChrome: View {
     CatchUpTunables.register()
     let shownRemaining = remaining > 0 ? remaining : displayedRemaining
     return VStack(spacing: 0) {
-      GlassEffectContainer {
+      OCGlassEffectContainer {
         ZStack {
           RollingNumber(
             text: "\(shownRemaining) Left",

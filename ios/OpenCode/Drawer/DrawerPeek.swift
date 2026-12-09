@@ -332,7 +332,7 @@ private struct DrawerBottomEdgeTraceInspector: UIViewRepresentable {
       }
       let sa = scrollView.safeAreaInsets
       let saText = "\(Int(sa.top.rounded())),\(Int(sa.left.rounded())),\(Int(sa.bottom.rounded())),\(Int(sa.right.rounded()))"
-      return "kbOn=\(kbOn) bHid=\(scrollView.bottomEdgeEffect.isHidden) sa=\(saText) footer=\(top),\(bottom)"
+      return "kbOn=\(kbOn) bHid=\(scrollView.ocBottomEdgeEffectIsHidden) sa=\(saText) footer=\(top),\(bottom)"
     }
   }
 }

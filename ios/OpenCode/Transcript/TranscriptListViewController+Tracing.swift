@@ -12,8 +12,8 @@ extension TranscriptListViewController {
       String(describing: top), NSCoder.string(for: collectionView.bounds),
       NSCoder.string(for: collectionView.safeAreaInsets), NSCoder.string(for: additionalSafeAreaInsets),
       NSCoder.string(for: view.window?.safeAreaInsets ?? .zero), NSCoder.string(for: collectionView.contentInset),
-      NSCoder.string(for: collectionView.adjustedContentInset), String(describing: collectionView.topEdgeEffect.style),
-      collectionView.topEdgeEffect.isHidden.description
+      NSCoder.string(for: collectionView.adjustedContentInset), collectionView.ocTopEdgeEffectStyle.rawValue,
+      collectionView.ocTopEdgeEffectIsHidden.description
     )
 #endif
   }

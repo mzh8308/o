@@ -5,9 +5,8 @@ import Speech
 import Synchronization
 import UIKit
 
-/// On-device dictation via the iOS 26 SpeechAnalyzer engine (the one behind
-/// Notes/Call transcription) — far better accuracy than keyboard dictation,
-/// fully offline, streams live partial results.
+/// On-device dictation via `SFSpeechRecognizer`: fully offline, streams live
+/// partial results, and finalizes the last words on stop.
 nonisolated struct DictationClient: Sendable {
   /// Downloads the on-device speech model if needed so the first mic tap
   /// doesn't stall behind a silent multi-minute install. Safe to call
@@ -244,7 +243,7 @@ nonisolated enum DictationError: Error, LocalizedError {
 
   var errorDescription: String? {
     switch self {
-    case .microphoneDenied: "Microphone access is off for OpenCode. Enable it in Settings."
+    case .microphoneDenied: "Microphone or speech recognition access is off for OpenCode. Enable it in Settings."
     case .localeUnsupported: "Dictation isn’t available for your language yet."
     case .audioFormatUnavailable: "Dictation couldn’t start an audio session."
     }
@@ -304,10 +303,15 @@ nonisolated struct DictationModel: Sendable {
 
 nonisolated extension DictationEngine {
   static func live(audio: DictationAudio) -> Self {
-    let speech = SpeechSetup()
-    return Self(
-      isPermissionGranted: { AVAudioApplication.shared.recordPermission == .granted },
-      requestPermission: { await AVAudioApplication.requestRecordPermission() },
+    Self(
+      isPermissionGranted: {
+        AVAudioApplication.shared.recordPermission == .granted
+          && SFSpeechRecognizer.authorizationStatus() == .authorized
+      },
+      requestPermission: {
+        guard await AVAudioApplication.requestRecordPermission() else { return false }
+        return await SpeechAuthorization.request()
+      },
       claimSession: {
         DictationAudioSession.claim()
         // A held session is taken as it is.
@@ -317,154 +321,106 @@ nonisolated extension DictationEngine {
       sessionOwner: { AudioSessionGeneration.value },
       startCapture: { input, onEvent in try LiveCapture.start(audio: audio, input: input, onEvent: onEvent) },
       releaseSession: { audio.release($0, owner: $1) },
-      loadModel: {
-        let loaded = try await speech.loadedModel()
-        return DictationModel(
-          start: { input, inputFormat in
-            let (sequence, builder) = AsyncStream<AnalyzerInput>.makeStream()
-            input.connect(converter: BufferConverter(from: inputFormat, to: loaded.format), builder: builder)
-            try await loaded.analyzer.start(inputSequence: sequence)
-            return AsyncThrowingStream { continuation in
-              let task = Task {
-                do {
-                  for try await result in loaded.transcriber.results {
-                    continuation.yield(DictationResult(text: String(result.text.characters), isFinal: result.isFinal))
-                  }
-                  continuation.finish()
-                } catch {
-                  continuation.finish(throwing: error)
-                }
-              }
-              continuation.onTermination = { _ in task.cancel() }
-            }
-          },
-          finish: { try? await loaded.analyzer.finalizeAndFinishThroughEndOfInput() },
-          cancel: { await loaded.analyzer.cancelAndFinishNow() }
-        )
-      }
+      loadModel: { try await SpeechModel.load() }
     )
   }
 }
 
-/// A transcriber and its analyzer with the model loaded, and the audio
-/// format it takes. Used by one recording's closures.
-nonisolated private final class LoadedSpeech: @unchecked Sendable {
-  let transcriber: SpeechTranscriber
-  let analyzer: SpeechAnalyzer
-  let format: AVAudioFormat
-
-  init(transcriber: SpeechTranscriber, analyzer: SpeechAnalyzer, format: AVAudioFormat) {
-    self.transcriber = transcriber
-    self.analyzer = analyzer
-    self.format = format
+/// Speech recognition permission, separate from the microphone's.
+nonisolated private enum SpeechAuthorization {
+  static func request() async -> Bool {
+    await withCheckedContinuation { continuation in
+      SFSpeechRecognizer.requestAuthorization { status in
+        continuation.resume(returning: status == .authorized)
+      }
+    }
   }
 }
 
-/// The speech model's locale, install and audio format, resolved once.
-private actor SpeechSetup {
-  /// A new analyzer with the model loaded, ready for audio.
-  func loadedModel() async throws -> LoadedSpeech {
-    let (transcriber, format) = try await setup()
-    let analyzer = SpeechAnalyzer(modules: [transcriber])
-    // Loads the model now rather than when the audio arrives.
-    try await analyzer.prepareToAnalyze(in: format)
-    return LoadedSpeech(transcriber: transcriber, analyzer: analyzer, format: format)
+/// One recording's `SFSpeechRecognizer` and its audio request. The recognizer
+/// streams cumulative transcripts; `LiveDictation` expects each element to
+/// carry the whole transcript so far, which is exactly what it gets.
+nonisolated final class SpeechModel: @unchecked Sendable {
+  private let recognizer: SFSpeechRecognizer
+  private var request: SFSpeechAudioBufferRecognitionRequest?
+  private var task: SFSpeechRecognitionTask?
+
+  private init(recognizer: SFSpeechRecognizer) {
+    self.recognizer = recognizer
   }
 
-  /// The first `supportedLocales` query alone measured ~350 ms.
-  private var locale: Locale?
-  private var format: AVAudioFormat?
-  /// One shared install: every load joins it instead of racing duplicate
-  /// AssetInventory requests and downloads. Reset on failure so a later
-  /// attempt retries.
-  private var installTask: Task<Void, Error>?
-
-  /// A transcriber for the cached locale, its model installed, and the
-  /// analyzer's input format.
-  func setup() async throws -> (SpeechTranscriber, AVAudioFormat) {
-    let locale: Locale
-    if let cached = self.locale {
-      locale = cached
-    } else {
-      locale = try await Self.bestLocale()
-      self.locale = locale
-    }
-    let transcriber = Self.makeTranscriber(locale: locale)
-    try await installIfNeeded(for: transcriber)
-    if let format { return (transcriber, format) }
-    guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
-      throw DictationError.audioFormatUnavailable
-    }
-    self.format = format
-    return (transcriber, format)
-  }
-
-  private func installIfNeeded(for transcriber: SpeechTranscriber) async throws {
-    let task = installTask ?? Task {
-      try await Self.makeRoomForLocale(of: transcriber)
-      if let installation = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-        try await installation.downloadAndInstall()
-      }
-    }
-    installTask = task
-    do {
-      try await task.value
-    } catch {
-      if installTask == task { installTask = nil }
-      throw error
-    }
-  }
-
-  /// An app may reserve only `AssetInventory.maximumReservedLocales`
-  /// speech locales. Installing one more fails with "Too many locales,
-  /// maximum 5", so when the reservations are full, release the ones the
-  /// transcriber doesn't need before asking for its assets.
-  private static func makeRoomForLocale(of transcriber: SpeechTranscriber) async throws {
-    let needed = Set(transcriber.selectedLocales.map { $0.identifier(.bcp47) })
-    let reserved = await AssetInventory.reservedLocales
-    guard reserved.count >= AssetInventory.maximumReservedLocales else { return }
-    for locale in reserved where !needed.contains(locale.identifier(.bcp47)) {
-      _ = await AssetInventory.release(reservedLocale: locale)
-    }
-  }
-
-  private static func makeTranscriber(locale: Locale) -> SpeechTranscriber {
-    SpeechTranscriber(
-      locale: locale,
-      transcriptionOptions: [],
-      // fastResults trades a little accuracy in the volatile tail for
-      // much earlier feedback; finals correct it.
-      reportingOptions: [.volatileResults, .fastResults],
-      attributeOptions: []
-    )
-  }
-
-  private static func bestLocale() async throws -> Locale {
-    let supported = await SpeechTranscriber.supportedLocales
-    let current = Locale.current
-    if supported.contains(where: { $0.identifier(.bcp47) == current.identifier(.bcp47) }) {
-      return current
-    }
-    if let sameLanguage = supported.first(where: { $0.language.languageCode == current.language.languageCode }) {
-      return sameLanguage
-    }
-    guard let english = supported.first(where: { $0.identifier(.bcp47) == "en-US" }) else {
+  static func load() async throws -> DictationModel {
+    let locale = bestLocale()
+    guard let recognizer = SFSpeechRecognizer(locale: locale) else {
       throw DictationError.localeUnsupported
     }
-    return english
+    let model = SpeechModel(recognizer: recognizer)
+    return DictationModel(
+      start: { input, _ in model.start(input) },
+      finish: { model.finish() },
+      cancel: { model.cancel() }
+    )
+  }
+
+  private func start(_ input: DictationInput) async throws -> AsyncThrowingStream<DictationResult, Error> {
+    let request = SFSpeechAudioBufferRecognitionRequest()
+    request.shouldReportPartialResults = true
+    request.taskHint = .dictation
+    request.addsPunctuation = true
+    self.request = request
+    return AsyncThrowingStream { continuation in
+      guard let request = self.request else {
+        continuation.finish()
+        return
+      }
+      let task = self.recognizer.recognitionTask(with: request) { result, error in
+        if let result {
+          let text = result.bestTranscription.formattedString
+          continuation.yield(DictationResult(text: text, isFinal: result.isFinal))
+          if result.isFinal { continuation.finish() }
+        } else if let error {
+          continuation.finish(throwing: error)
+        } else {
+          continuation.finish()
+        }
+      }
+      self.task = task
+      input.connect { buffer in self.request?.append(buffer) }
+      continuation.onTermination = { [self] _ in self.task?.cancel() }
+    }
+  }
+
+  private func finish() {
+    request?.endAudio()
+  }
+
+  private func cancel() {
+    task?.cancel()
+    request?.endAudio()
+  }
+
+  private static func bestLocale() -> Locale {
+    let supported = SFSpeechRecognizer.supportedLocales()
+    let current = Locale.current
+    if supported.contains(where: { $0.identifier == current.identifier }) { return current }
+    if let sameLanguage = supported.first(where: {
+      $0.language.languageCode == current.language.languageCode
+    }) {
+      return sameLanguage
+    }
+    return Locale(identifier: "en-US")
   }
 }
 
-/// Microphone audio on its way to the speech analyzer. The mic starts before
-/// the model is ready, so buffers wait here (copied, bounded) until
-/// `connect`; from then on each is converted and handed straight on. Used
-/// from the audio render thread and the dictation actor.
+/// Microphone audio on its way to the speech recognizer. The mic starts
+/// before the recognizer is ready, so buffers wait here (copied, bounded)
+/// until `connect`; from then on each copy is handed straight on. Used from
+/// the audio render thread and the dictation actor.
 nonisolated final class DictationInput: Sendable {
   private struct State: @unchecked Sendable {
     var pending: [AVAudioPCMBuffer] = []
     var pendingFrames: AVAudioFramePosition = 0
-    var converter: BufferConverter?
-    var builder: AsyncStream<AnalyzerInput>.Continuation?
+    var handler: (@Sendable (AVAudioPCMBuffer) -> Void)?
     var ended = false
     var discarded = false
   }
@@ -474,48 +430,43 @@ nonisolated final class DictationInput: Sendable {
   private let state = Mutex(State())
 
   func append(_ buffer: AVAudioPCMBuffer) {
-    state.withLock { state in
-      guard !state.ended else { return }
-      if let converter = state.converter, let builder = state.builder {
-        if let converted = converter.convert(buffer) { builder.yield(AnalyzerInput(buffer: converted)) }
-      } else if state.pendingFrames < Self.maxPendingFrames, let copy = buffer.copied() {
+    guard let copy = buffer.copied() else { return }
+    let handler: (@Sendable (AVAudioPCMBuffer) -> Void)? = state.withLock { state in
+      guard !state.ended else { return nil }
+      if let handler = state.handler { return handler }
+      if state.pendingFrames < Self.maxPendingFrames {
         state.pending.append(copy)
-        state.pendingFrames += AVAudioFramePosition(buffer.frameLength)
+        state.pendingFrames += AVAudioFramePosition(copy.frameLength)
       }
+      return nil
     }
+    handler?(copy)
   }
 
   /// Hands over the audio heard so far, then everything that follows.
-  func connect(converter: BufferConverter, builder: AsyncStream<AnalyzerInput>.Continuation) {
+  func connect(_ handler: @escaping @Sendable (AVAudioPCMBuffer) -> Void) {
     state.withLock { state in
-      guard !state.discarded else { return builder.finish() }
-      for buffer in state.pending {
-        if let converted = converter.convert(buffer) { builder.yield(AnalyzerInput(buffer: converted)) }
-      }
+      guard !state.discarded else { return }
+      for buffer in state.pending { handler(buffer) }
       state.pending = []
       state.pendingFrames = 0
-      state.converter = converter
-      state.builder = builder
-      if state.ended { builder.finish() }
+      state.handler = handler
     }
   }
 
-  /// The mic stopped: once connected, the analyzer's input ends.
+  /// The mic stopped: nothing more is accepted.
   func end() {
-    state.withLock { state in
-      state.ended = true
-      state.builder?.finish()
-    }
+    state.withLock { $0.ended = true }
   }
 
-  /// Cancelled: nothing heard so far, or from now on, reaches the analyzer.
+  /// Cancelled: nothing heard so far, or from now on, reaches the recognizer.
   func discard() {
     state.withLock { state in
       state.pending = []
       state.pendingFrames = 0
       state.discarded = true
       state.ended = true
-      state.builder?.finish()
+      state.handler = nil
     }
   }
 
@@ -537,8 +488,8 @@ nonisolated private extension AVAudioPCMBuffer {
   }
 }
 
-/// Converts microphone buffers to the dictation analyzer's format on the
-/// audio render thread. `@unchecked Sendable`:
+/// Converts microphone buffers to a fixed PCM transport format on the audio
+/// render thread (used by the voice call's capture). `@unchecked Sendable`:
 /// only the tap ever touches it.
 nonisolated final class BufferConverter: @unchecked Sendable {
   private let converter: AVAudioConverter?
@@ -547,9 +498,8 @@ nonisolated final class BufferConverter: @unchecked Sendable {
   private let hasValidFormats: Bool
 
   init(from source: AVAudioFormat, to target: AVAudioFormat) {
-    // iOS 27's AnalyzerInput(buffer:) preconditions mono 16-bit signed integer
-    // PCM; SpeechAnalyzer.bestAvailableAudioFormat already returns that, and
-    // normalizing here keeps any non-Int16 or multi-channel target from trapping.
+    // The transport wants mono 16-bit signed integer PCM; normalizing here
+    // keeps any non-Int16 or multi-channel target from trapping downstream.
     let validTargetRate = target.sampleRate > 0 && target.sampleRate.isFinite
     let target = target.commonFormat == .pcmFormatInt16 && target.channelCount == 1 && validTargetRate
       ? target

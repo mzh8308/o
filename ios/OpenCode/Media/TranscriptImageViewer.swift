@@ -887,7 +887,7 @@ struct FullscreenViewer: View {
     .overlay(alignment: .topLeading) {
       if controlsVisible {
         close(isFile: store.selectedPage.map { !store.allowsRemove && $0.id == $0.file?.reference.zoomSourceID } ?? false)
-          .buttonStyle(.glass)
+          .buttonStyle(.bordered)
           .buttonBorderShape(.circle)
           .controlSize(.large)
           .padding(.leading, 16)
@@ -915,7 +915,7 @@ struct FullscreenViewer: View {
         Button("Remove", systemImage: "trash", role: .destructive) { store.send(.removeTapped) }
           .labelStyle(.iconOnly)
           .foregroundStyle(.red)
-          .buttonStyle(.glass)
+          .buttonStyle(.bordered)
           .buttonBorderShape(.circle)
           .controlSize(.large)
           .disabled(store.isDiscarded)

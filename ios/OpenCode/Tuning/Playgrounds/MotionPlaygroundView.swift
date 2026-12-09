@@ -199,7 +199,7 @@ private struct PanelStage: View {
           .allowsHitTesting(isOpen)
           .accessibilityHidden(true)
           .onTapGesture { set(false) }
-        GlassEffectContainer {
+        OCGlassEffectContainer {
           if isOpen {
             panel
           } else {
@@ -220,9 +220,9 @@ private struct PanelStage: View {
       Image(systemName: "plus")
         .font(.title3.weight(.medium))
         .frame(width: 48, height: 48)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .glassEffectID("panel", in: glass)
-        .glassEffectTransition(reduceMotion ? .materialize : .matchedGeometry)
+        .ocGlassEffect(.regular.interactive(), in: .circle)
+        .ocGlassEffectID("panel", in: glass)
+        .ocGlassEffectTransition(reduceMotion ? .materialize : .matchedGeometry)
         .openCodeTapTarget(minSize: 48)
     }
     .buttonStyle(.plain)
@@ -250,9 +250,9 @@ private struct PanelStage: View {
     }
     .padding(.vertical, 8)
     .frame(width: 216, alignment: .leading)
-    .glassEffect(.regular, in: shape)
-    .glassEffectID("panel", in: glass)
-    .glassEffectTransition(reduceMotion ? .materialize : .matchedGeometry)
+    .ocGlassEffect(.regular, in: shape)
+    .ocGlassEffectID("panel", in: glass)
+    .ocGlassEffectTransition(reduceMotion ? .materialize : .matchedGeometry)
     .onAppear { rowsIn = true }
     .onDisappear { rowsIn = false }
     .accessibilityIdentifier("motion-playground-panel")

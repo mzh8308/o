@@ -864,13 +864,13 @@ private struct MorphBody<Content: View>: View, Animatable {
         // the fold's spring while the content fades. Its container holds only
         // the glass: a container draws its glass over its other views, which
         // blurred the whole grid under it (Kit: “why is that all blurry”).
-        GlassEffectContainer(spacing: 0) {
+        OCGlassEffectContainer(spacing: 0) {
           if !dismissesDown || progress > ComposerMorphTunables.photoGlassOut.value {
             shape
               .fill(.clear)
               .frame(width: stretchedRect.width, height: stretchedRect.height)
-              .glassEffect(.regular, in: shape)
-              .glassEffectTransition(.materialize)
+              .ocGlassEffect(.regular, in: shape)
+              .ocGlassEffectTransition(.materialize)
           }
         }
         let contentFade = dismissesDown ? fade : MorphReveal.glassFade(progress, reduceMotion: reduceMotion)

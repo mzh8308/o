@@ -30,7 +30,7 @@ Agent-facing specs for each area are indexed in [AGENTS.md](AGENTS.md).
 
 ## Build and test
 
-Use an **iPhone 17 Pro Max** simulator. The deployment target is iOS 26;
+Use an **iPhone 17 Pro Max** simulator. The deployment target is iOS 18.2;
 `Project.swift` is the source of truth, and `OpenCode.xcodeproj` is generated
 deterministically (and gitignored):
 

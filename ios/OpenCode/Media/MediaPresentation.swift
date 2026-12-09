@@ -439,7 +439,13 @@ final class MediaViewerController: UIViewController, UIGestureRecognizerDelegate
       modalTransitionStyle = .crossDissolve
       modalPresentationCapturesStatusBarAppearance = true
     case .zoom:
-      preferredTransition = .zoom { [weak state] _ in MediaZoomSources.shared.view(for: state?.sourceID) }
+      if #available(iOS 26.0, *) {
+        preferredTransition = .zoom { [weak state] _ in MediaZoomSources.shared.view(for: state?.sourceID) }
+      } else {
+        modalPresentationStyle = .fullScreen
+        modalTransitionStyle = .crossDissolve
+        modalPresentationCapturesStatusBarAppearance = true
+      }
     }
   }
 

@@ -2,7 +2,7 @@ import ComposableArchitecture
 import SwiftUI
 
 /// Where the background-work glass is. The capsule and the panel are one
-/// piece of Liquid Glass: two views in one `GlassEffectContainer` sharing a
+/// piece of Liquid Glass: two views in one `OCGlassEffectContainer` sharing a
 /// `glassEffectID`, swapped inside one animation, so the system morphs the
 /// capsule's glass into the panel's and back.
 enum BackgroundWorkStage: Equatable {

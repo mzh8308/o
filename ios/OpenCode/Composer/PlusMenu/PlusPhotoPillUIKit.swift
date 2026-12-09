@@ -167,13 +167,11 @@ final class PhotoPillView: UIView, UIContextMenuInteractionDelegate {
   override init(frame: CGRect) {
     super.init(frame: frame)
     backgroundColor = .clear
-    glass.cornerConfiguration = .capsule()
-    glass.effect = Self.glassEffect(tint: nil)
+    glass.effect = Self.blurEffect
     addSubview(glass)
 
     tintView.isUserInteractionEnabled = false
     tintView.backgroundColor = .tintColor
-    tintView.cornerConfiguration = .capsule()
     tintView.alpha = 0
     glass.contentView.addSubview(tintView)
 
@@ -314,10 +312,12 @@ final class PhotoPillView: UIView, UIContextMenuInteractionDelegate {
     let height = PlusPhotoSheetFoot.height
     let width = pillWidth(for: max(count, 0))
     glass.frame = CGRect(x: bounds.maxX - width, y: (bounds.height - height) / 2, width: width, height: height)
+    glass.layer.cornerRadius = height / 2
+    glass.layer.masksToBounds = true
     tintView.frame = CGRect(x: 0, y: 0, width: width, height: height)
-    tintView.alpha = systemTint || count <= 0 ? 0 : PhotoPillTunables.tintOpacity.value
-    if systemTint { glass.effect = Self.glassEffect(tint: count > 0 ? .tintColor : nil) }
-    else if (glass.effect as? UIGlassEffect)?.tintColor != nil { glass.effect = Self.glassEffect(tint: nil) }
+    tintView.layer.cornerRadius = height / 2
+    tintView.clipsToBounds = true
+    tintView.alpha = count <= 0 ? 0 : PhotoPillTunables.tintOpacity.value
 
     let line = metrics.lineHeight
     let y = (height - line) / 2
@@ -394,11 +394,8 @@ final class PhotoPillView: UIView, UIContextMenuInteractionDelegate {
     }
   }
 
-  private static func glassEffect(tint: UIColor?) -> UIGlassEffect {
-    let effect = UIGlassEffect(style: .regular)
-    effect.isInteractive = true
-    effect.tintColor = tint
-    return effect
+  private static var blurEffect: UIVisualEffect {
+    UIBlurEffect(style: .systemUltraThinMaterial)
   }
 
   func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {

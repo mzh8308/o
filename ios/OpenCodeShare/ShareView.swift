@@ -188,7 +188,7 @@ struct ShareView: View {
       .padding(4)
     }
     .animation(phaseAnimation, value: model.phase)
-    .glassEffect(.regular, in: .rect(cornerRadius: 26))
+    .ocGlassEffect(.regular, in: .rect(cornerRadius: 26))
   }
 
   /// Edits are ignored while it sends, without taking the keyboard. A key

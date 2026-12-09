@@ -104,9 +104,6 @@ extension SessionFeatureTests {
   /// the moment capture starts; the model gets whatever it heard on connect.
   nonisolated final class PressMic: Sendable {
     var format: AVAudioFormat { AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)! }
-    var analyzerFormat: AVAudioFormat {
-      AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true)!
-    }
     let input = LockIsolated<DictationInput?>(nil)
     let claims = LockIsolated(0)
     let captures = LockIsolated(0)
@@ -114,6 +111,7 @@ extension SessionFeatureTests {
     let modelsStarted = LockIsolated(0)
     /// What reached the model, one value per buffer.
     let heard = LockIsolated<[Int16]>([])
+    let results = LockIsolated<AsyncThrowingStream<DictationResult, Error>.Continuation?>(nil)
     let modelLoaded = LiveDictationTests.Gate()
     let permitted: LiveDictationTests.Gate
 
@@ -144,26 +142,23 @@ extension SessionFeatureTests {
         loadModel: {
           await self.modelLoaded.wait()
           return DictationModel(
-            start: { input, format in
+            start: { input, _ in
               self.modelsStarted.withValue { $0 += 1 }
-              let (audio, builder) = AsyncStream<AnalyzerInput>.makeStream()
-              input.connect(converter: BufferConverter(from: format, to: self.analyzerFormat), builder: builder)
               let (results, continuation) = AsyncThrowingStream<DictationResult, Error>.makeStream()
-              Task {
-                for await item in audio {
-                  let buffer = item.buffer
-                  guard buffer.frameLength > 0 else { continue }
-                  let value = withExtendedLifetime(buffer) {
-                    buffer.int16ChannelData?[0][Int(buffer.frameLength) - 1]
-                  }
-                  if let value { self.heard.withValue { $0.append(value) } }
+              self.results.setValue(continuation)
+              input.connect { buffer in
+                guard buffer.frameLength > 0 else { return }
+                let sample = withExtendedLifetime(buffer) {
+                  buffer.floatChannelData?[0][Int(buffer.frameLength) - 1]
                 }
-                continuation.finish()
+                if let sample {
+                  self.heard.withValue { $0.append(Int16((sample * Float(Int16.max)).rounded())) }
+                }
               }
               return results
             },
-            finish: {},
-            cancel: {}
+            finish: { self.results.value?.finish() },
+            cancel: { self.results.value?.finish() }
           )
         }
       ))

@@ -299,8 +299,8 @@ enum HeaderBlurProbe {
     case nil: parts.append("path=?")
     }
     if let scrollView = bridge?.scrollView {
-      parts.append("edge=\(scrollView.topEdgeEffect.isHidden ? "hidden" : "shown")")
-      parts.append("style=\(scrollView.topEdgeEffect.style == .hard ? "hard" : "soft")")
+      parts.append("edge=\(scrollView.ocTopEdgeEffectIsHidden ? "hidden" : "shown")")
+      parts.append("style=\(scrollView.ocTopEdgeEffectStyle == .hard ? "hard" : "soft")")
       if let window = scrollView.window {
         let pockets = scrollView.subviews
           .filter { !($0 is UICollectionReusableView) && abs($0.bounds.width - scrollView.bounds.width) < 1 && abs($0.bounds.height - scrollView.bounds.height) < 1 }
@@ -403,7 +403,7 @@ struct ScrollEdgeElementContainer<Content: View>: UIViewControllerRepresentable 
 
   final class Controller: UIViewController {
     let hosting: UIHostingController<Content>
-    private let edgeInteraction = UIScrollEdgeElementContainerInteraction()
+    private let edgeInteraction = OCScrollEdgeElementContainerInteraction(edge: .top)
     var interactiveHeight: CGFloat = .infinity {
       didSet { (viewIfLoaded as? PassthroughView)?.interactiveHeight = interactiveHeight }
     }
@@ -414,7 +414,6 @@ struct ScrollEdgeElementContainer<Content: View>: UIViewControllerRepresentable 
     init(rootView: Content, bridge: SessionScrollEdgeBridge) {
       hosting = UIHostingController(rootView: rootView)
       super.init(nibName: nil, bundle: nil)
-      edgeInteraction.edge = .top
       edgeInteraction.scrollView = bridge.scrollView
       bridge.onScrollViewChange = { [weak self] scrollView in
         self?.connect(to: scrollView)
@@ -435,7 +434,7 @@ struct ScrollEdgeElementContainer<Content: View>: UIViewControllerRepresentable 
       container.interactiveHeight = interactiveHeight
       container.trailingPassthroughWidth = trailingPassthroughWidth
       container.backgroundColor = .clear
-      container.addInteraction(edgeInteraction)
+      edgeInteraction.attach(to: container)
       view = container
     }
 

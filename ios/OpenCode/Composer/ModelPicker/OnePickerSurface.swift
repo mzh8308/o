@@ -72,12 +72,12 @@ struct OnePickerGlassBackdrop: View {
       )
     }
 
-    GlassEffectContainer(spacing: 0) {
+    OCGlassEffectContainer(spacing: 0) {
       shape
         .fill(.clear)
         .frame(width: rect.width, height: rect.height)
         .openCodeGlass(in: shape)
-        .glassEffectID("one-picker-surface", in: glassNamespace)
+        .ocGlassEffectID("one-picker-surface", in: glassNamespace)
     }
     .frame(width: rect.width, height: rect.height)
     #if DEBUG

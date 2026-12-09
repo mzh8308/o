@@ -106,7 +106,7 @@ struct WelcomePhone: View {
       .padding(.vertical, 3)
       .frame(minHeight: size)
       .mask { Capsule().padding(.vertical, -8) }
-      .glassEffect(.regular, in: .capsule)
+      .ocGlassEffect(.regular, in: .capsule)
       .animation(reduced ? nil : .smooth(duration: 0.45), value: frame.named)
     }
     .frame(width: Self.size.width, height: size)
@@ -252,7 +252,7 @@ struct WelcomePhone: View {
     .padding(.horizontal, inner)
     .padding(.vertical, ComposerTunables.innerVertical.value)
     .frame(width: Self.size.width - 2 * margin, alignment: .bottomLeading)
-    .glassEffect(.regular, in: .rect(cornerRadius: ComposerTunables.cornerRadius.value))
+    .ocGlassEffect(.regular, in: .rect(cornerRadius: ComposerTunables.cornerRadius.value))
     .frame(width: Self.size.width, height: Self.composerBottom, alignment: .bottom)
   }
 

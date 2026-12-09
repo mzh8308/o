@@ -1,4 +1,5 @@
 import ComposableArchitecture
+import Contacts
 import CoreLocation
 import MapKit
 import SwiftUI
@@ -193,9 +194,8 @@ private enum LiveLocation {
   static let timeout: Duration = .seconds(15)
 
   static func current() async throws -> SharedLocation {
-    // Asks for When In Use the first time; a session keeps it for this use.
-    let session = CLServiceSession(authorization: .whenInUse)
-    defer { session.invalidate() }
+    // Asks for When In Use the first time; the grant stays for the app.
+    guard await LocationPermission().request() else { throw LocationClientError.denied }
     let fix = try await bestFix()
     var location = SharedLocation(
       latitude: fix.coordinate.latitude,
@@ -203,14 +203,13 @@ private enum LiveLocation {
       accuracy: fix.horizontalAccuracy >= 0 ? fix.horizontalAccuracy : nil,
       capturedAt: fix.timestamp
     )
-    if let request = MKReverseGeocodingRequest(location: fix),
-       let item = try? await request.mapItems.first {
-      let address = item.addressRepresentations?.fullAddress(includingRegion: false, singleLine: true)
-        ?? item.address?.fullAddress
+    let placemarks = try? await CLGeocoder().reverseGeocodeLocation(fix)
+    if let placemark = placemarks?.first {
+      let address = Self.address(of: placemark)
       location.address = address
       // "Apple Park, 1 Apple Park Way, …": the place as the title, the
       // street address under it. A bare street address stays as is.
-      if let name = item.name, !name.isEmpty {
+      if let name = placemark.name, !name.isEmpty {
         if let address, address.hasPrefix(name + ", ") {
           location.place = name
           location.address = String(address.dropFirst(name.count + 2))
@@ -220,6 +219,17 @@ private enum LiveLocation {
       }
     }
     return location
+  }
+
+  /// The placemark's mailing address on one line.
+  private static func address(of placemark: CLPlacemark) -> String? {
+    guard let postal = placemark.postalAddress else { return nil }
+    let formatter = CNPostalAddressFormatter()
+    formatter.style = .short
+    let text = formatter.string(from: postal)
+      .replacingOccurrences(of: "\n", with: ", ")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    return text.isEmpty ? nil : text
   }
 
   private static func bestFix() async throws -> CLLocation {
@@ -239,6 +249,45 @@ private enum LiveLocation {
     }
     if let best { return best }
     throw LocationClientError.unavailable
+  }
+}
+
+/// Asks for When In Use once and waits for the person's answer.
+@MainActor
+private final class LocationPermission: NSObject, CLLocationManagerDelegate {
+  private let manager = CLLocationManager()
+  private var continuation: CheckedContinuation<Bool, Never>?
+
+  override init() {
+    super.init()
+    manager.delegate = self
+  }
+
+  func request() async -> Bool {
+    switch manager.authorizationStatus {
+    case .authorizedWhenInUse, .authorizedAlways:
+      return true
+    case .denied, .restricted:
+      return false
+    case .notDetermined:
+      return await withCheckedContinuation { continuation in
+        self.continuation = continuation
+        manager.requestWhenInUseAuthorization()
+      }
+    @unknown default:
+      return false
+    }
+  }
+
+  nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+    let status = manager.authorizationStatus
+    guard status != .notDetermined else { return }
+    let granted = status == .authorizedWhenInUse || status == .authorizedAlways
+    // The manager is created on the main actor, so its delegate calls arrive there.
+    MainActor.assumeIsolated {
+      continuation?.resume(returning: granted)
+      continuation = nil
+    }
   }
 }
 
