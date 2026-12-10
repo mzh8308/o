@@ -4,6 +4,11 @@ name: iOS 18 Unsigned IPA
 # the artifact and re-sign it on the phone side (ESign, Sideloadly, etc.).
 on:
   workflow_dispatch:
+    inputs:
+      xcode:
+        description: "Xcode version to select (e.g. 26.2, 26.6)"
+        required: false
+        default: "26.2"
   push:
     branches:
       - "ios18*"
@@ -17,14 +22,26 @@ jobs:
       - name: Check out
         uses: actions/checkout@v4
 
+      # Swift 6.3.3 (Xcode 26.6) crashes the compiler itself at least three
+      # separate ways on this codebase: EarlyPerfInliner over generic class
+      # destructors (twice) and an IRGen SmallVector overflow while emitting a
+      # PhotosPickerItem reabstraction thunk. Those are toolchain bugs, not
+      # code bugs, so pin a Swift 6.2 toolchain instead of patching around
+      # each new crash site.
       - name: Select Xcode
         run: |
           ls /Applications | grep -i '^Xcode' || true
-          if [ -d "/Applications/Xcode_26.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_26.app
-          elif [ -d "/Applications/Xcode.app" ]; then
-            sudo xcode-select -s /Applications/Xcode.app
+          WANTED="${{ inputs.xcode }}"
+          if [ -z "$WANTED" ]; then WANTED="26.2"; fi
+          DEV="/Applications/Xcode_${WANTED}.app"
+          if [ ! -d "$DEV" ]; then
+            DEV="/Applications/Xcode_${WANTED%.*}.app"
           fi
+          if [ ! -d "$DEV" ]; then
+            echo "::error::Xcode_${WANTED} is not installed on this runner"
+            exit 1
+          fi
+          sudo xcode-select -s "$DEV"
           xcodebuild -version
           xcrun swift --version
 
@@ -55,13 +72,6 @@ jobs:
           # and the main target is ~420k lines of Swift. The default
           # parallelism makes swift-frontend get killed with no diagnostics
           # ("Failed frontend command" and nothing else).
-          #
-          # `-disable-sil-perf-optzns`: Swift 6.3.3's EarlyPerfInliner crashes
-          # (isCallerAndCalleeLayoutConstraintsCompatible) on every generic
-          # class destructor it visits — DotScopeMetalView.Coordinator,
-          # TemplateImageCache.C, and counting. Per-function @_optimize(none)
-          # only moves the crash to the next one, so skip that pass group
-          # wholesale until the toolchain is fixed.
           set -o pipefail
           xcodebuild archive \
             -project OpenCode.xcodeproj \
@@ -72,7 +82,6 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -jobs 3 \
             SWIFT_COMPILATION_MODE=batch \
-            OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -disable-sil-perf-optzns' \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" 2>&1 | tee "$RUNNER_TEMP/archive.log"
