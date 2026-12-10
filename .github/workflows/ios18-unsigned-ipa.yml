@@ -84,7 +84,6 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -jobs 3 \
             SWIFT_COMPILATION_MODE=batch \
-            SWIFT_OPTIMIZATION_LEVEL=-Osize \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" 2>&1 | tee "$RUNNER_TEMP/archive.log"
