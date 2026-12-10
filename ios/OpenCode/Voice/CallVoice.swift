@@ -424,8 +424,10 @@ private final class VoicePreviewAudioPlayer: NSObject, AVAudioPlayerDelegate {
   }
 
   nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    // AVAudioPlayer is not Sendable; hop with a stable identifier instead of the object itself.
+    let finishedID = ObjectIdentifier(player)
     Task { @MainActor in
-      guard self.player === player else { return }
+      guard let current = self.player, ObjectIdentifier(current) == finishedID else { return }
       self.player = nil
       if let continuation = self.continuation {
         self.continuation = nil
