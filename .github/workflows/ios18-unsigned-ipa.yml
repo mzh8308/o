@@ -91,11 +91,17 @@ jobs:
         run: |
           LOG="$RUNNER_TEMP/archive.log"
           test -f "$LOG" || exit 0
-          echo "--- errors ---"
-          grep -E "error:|Failed frontend command|ARCHIVE FAILED" "$LOG" \
-            | sed -E 's#^.*/ios/#ios/#' | sort -u | head -80
-          echo "--- optimizer crash, if any ---"
-          grep -E "While running pass|^build.*for '" "$LOG" | tail -10
+          {
+            echo "### Build Errors & Compiler Crashes"
+            echo '```text'
+            echo "--- errors ---"
+            grep -E "error:|fatal error:|Failed frontend command|Command .* failed|ARCHIVE FAILED" "$LOG" \
+              | sed -E 's#^.*/ios/#ios/#' | sort -u | head -80
+            echo "--- compiler / optimizer crash, if any ---"
+            grep -E "While evaluating request|While type-checking|While running pass|Assertion failed|SignalHandler|^build.*for '" "$LOG" \
+              | sed -E 's#^.*/ios/#ios/#' | tail -40
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Package IPA
         run: |

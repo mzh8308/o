@@ -52,8 +52,8 @@ nonisolated extension MediaReferenceClient: DependencyKey {
   static func live(
     directory: URL? = nil,
     maxDiskBytes: Int = MediaReferenceLoader.maxDiskBytes,
-    fetch: @escaping MediaReferenceLoader.Fetch = MediaReferenceLoader.liveFetch,
-    probe: @escaping MediaReferenceLoader.Probe = MediaReferenceLoader.liveProbe,
+    fetch: MediaReferenceLoader.Fetch? = nil,
+    probe: MediaReferenceLoader.Probe? = nil,
     notificationCenter: NotificationCenter = .default
   ) -> Self {
     Self(loader: MediaReferenceLoader(
@@ -135,14 +135,26 @@ actor MediaReferenceLoader: CoalescedLoaderActor {
   init(
     directory: URL?,
     maxDiskBytes: Int = MediaReferenceLoader.maxDiskBytes,
-    fetch: @escaping Fetch = MediaReferenceLoader.liveFetch,
-    probe: @escaping Probe = MediaReferenceLoader.liveProbe,
+    fetch: Fetch? = nil,
+    probe: Probe? = nil,
     notificationCenter: NotificationCenter = .default
   ) {
     self.directory = directory
     self.maxDiskBytes = maxDiskBytes
-    self.fetch = fetch
-    self.probeFetch = probe
+    if let fetch {
+      self.fetch = fetch
+    } else {
+      self.fetch = { server, hash throws(OpenCodeClientError) in
+        try await Self.liveFetch(server: server, hash: hash)
+      }
+    }
+    if let probe {
+      self.probeFetch = probe
+    } else {
+      self.probeFetch = { server, hash throws(OpenCodeClientError) in
+        try await Self.liveProbe(server: server, hash: hash)
+      }
+    }
     // A memory warning drops the blobs held in memory; the disk tier stays.
     memoryWarning.withLock { observer in
       let token = notificationCenter.addObserver(
