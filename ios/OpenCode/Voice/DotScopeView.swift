@@ -84,6 +84,13 @@ struct DotScopeMetalView<Renderer: DotScopeMetalRenderer & MTKViewDelegate, Stat
 
     init(renderer: Renderer?) { self.renderer = renderer }
 
+    /// Xcode 26.6 / Swift 6.3.3 crashes while running `EarlyPerfInliner` over this
+    /// generic initializer's deallocating destructor
+    /// (`isCallerAndCalleeLayoutConstraintsCompatible`, swift-frontend crash).
+    /// Toolchain bug, not a code bug: keep the destructor out of the optimizer.
+    @_optimize(none)
+    deinit {}
+
     func prepare() -> Bool {
       guard let renderer else { return false }
       renderer.isDark = isDark

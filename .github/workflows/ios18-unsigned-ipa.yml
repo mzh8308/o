@@ -42,38 +42,11 @@ jobs:
             -project OpenCode.xcodeproj \
             -scheme OpenCode
 
-      - name: Typecheck whole module (collect every error)
-        working-directory: ios
-        run: |
-          # Batch mode stops at the first failing batch, so each run only
-          # reports a slice of the errors. Whole-module, unoptimized, one job:
-          # every file is primary at once, so one run lists them all.
-          set +e
-          xcodebuild build \
-            -project OpenCode.xcodeproj \
-            -scheme OpenCode \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            -jobs 1 \
-            SWIFT_COMPILATION_MODE=wholemodule \
-            SWIFT_OPTIMIZATION_LEVEL=-Onone \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            > "$RUNNER_TEMP/typecheck.log" 2>&1
-          status=$?
-          set -e
-          errors=$(grep -c "error:" "$RUNNER_TEMP/typecheck.log" || true)
-          echo "typecheck exit=$status errors=$errors"
-          if [ "$status" -ne 0 ] && [ "$errors" -gt 0 ]; then
-            grep "error:" "$RUNNER_TEMP/typecheck.log" | sed -E 's#^.*/ios/#ios/#' | sort -u
-            exit "$status"
-          fi
-          if [ "$status" -ne 0 ]; then
-            echo "::warning::Whole-module typecheck died without diagnostics (likely out of memory); continuing with the batched archive."
-            tail -40 "$RUNNER_TEMP/typecheck.log"
-          fi
+      # Whole-module typecheck used to run here to collect every error in one
+      # pass. On the 7 GB runner it always died out of memory with no
+      # diagnostics after ~12 minutes, so it only burned wall-clock time.
+      # The batched archive below reports every error inside each batch; the
+      # "Collect build errors" step prints them deduplicated.
 
       - name: Archive (unsigned)
         working-directory: ios
@@ -82,6 +55,7 @@ jobs:
           # and the main target is ~420k lines of Swift. The default
           # parallelism makes swift-frontend get killed with no diagnostics
           # ("Failed frontend command" and nothing else).
+          set -o pipefail
           xcodebuild archive \
             -project OpenCode.xcodeproj \
             -scheme OpenCode \
@@ -93,7 +67,18 @@ jobs:
             SWIFT_COMPILATION_MODE=batch \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_IDENTITY="" 2>&1 | tee "$RUNNER_TEMP/archive.log"
+
+      - name: Collect build errors
+        if: failure()
+        run: |
+          LOG="$RUNNER_TEMP/archive.log"
+          test -f "$LOG" || exit 0
+          echo "--- errors ---"
+          grep -E "error:|Failed frontend command|ARCHIVE FAILED" "$LOG" \
+            | sed -E 's#^.*/ios/#ios/#' | sort -u | head -80
+          echo "--- optimizer crash, if any ---"
+          grep -E "While running pass|^build.*for '" "$LOG" | tail -10
 
       - name: Package IPA
         run: |
