@@ -43,6 +43,7 @@ final class PhotoSheetPresentation {
   /// Opened with the keyboard up: the sheet takes the shape it has with the
   /// keyboard down, drawn over the keys, which stay up underneath.
   var coversKeys = false
+  @ObservationIgnored var isSeedingAllPhotos = false
 }
 
 extension SessionView {
@@ -111,12 +112,19 @@ extension SessionView {
     }
     .photosPicker(
       isPresented: $showsAllPhotos,
-      selection: Binding(get: { allPhotosSelection }, set: receiveAllPhotos),
+      selection: $allPhotosSelection,
       maxSelectionCount: AttachmentPickerButton.maxPhotoSelection,
       selectionBehavior: .ordered,
       matching: store.supportsFileUploads ? .any(of: [.images, .videos]) : .images,
       photoLibrary: .shared()
     )
+    .onChange(of: allPhotosSelection) {
+      if photoSheetPresentation.isSeedingAllPhotos {
+        photoSheetPresentation.isSeedingAllPhotos = false
+        return
+      }
+      receiveAllPhotos(allPhotosSelection)
+    }
     // PhotoKit waits for a touch on + or the menu (`attachmentMenuOpened`), not the screen.
     .onAppear { plusPhotos.useClient(playgroundPhotoLibrary) }
     .onDisappear { plusPhotos.stop() }
@@ -141,7 +149,10 @@ extension SessionView {
       }
     }
     .onChange(of: showsAllPhotos) { _, shown in
-      if !shown { finishPhotoFocusReturn() }
+      if !shown {
+        photoSheetPresentation.isSeedingAllPhotos = false
+        finishPhotoFocusReturn()
+      }
     }
   }
 
@@ -274,8 +285,10 @@ extension SessionView {
 
   private func openAllPhotos() {
     guard photoSheet.isOpen else { return }
+    let seeded = plusPhotos.picks.map { PhotosPickerItem(itemIdentifier: $0) }
+    photoSheetPresentation.isSeedingAllPhotos = !seeded.isEmpty
     allPhotosSeedIDs = Set(plusPhotos.picks)
-    allPhotosSelection = plusPhotos.picks.map { PhotosPickerItem(itemIdentifier: $0) }
+    allPhotosSelection = seeded
     showsAllPhotos = true
   }
 
