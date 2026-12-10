@@ -46,7 +46,9 @@ jobs:
           xcrun swift --version
 
       - name: Allow package macros
-        run: defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
+        run: |
+          defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
+          defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES
 
       - name: Generate Xcode project
         working-directory: ios

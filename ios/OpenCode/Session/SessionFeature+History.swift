@@ -194,7 +194,7 @@ extension SessionFeature {
       guard reachedLoadedItems || existing.isEmpty else { return nil }
       guard !page.isEmpty else { return existing }
       let insertion = anchor.flatMap { positions[$0] } ?? 0
-      return Array(existing[..<insertion]) + page + existing[insertion...]
+      return Array(existing[..<insertion]) + page + Array(existing[insertion...])
     }
     guard pageIDs.contains(where: { positions[$0] == nil }) else { return existing }
     var values = existing
