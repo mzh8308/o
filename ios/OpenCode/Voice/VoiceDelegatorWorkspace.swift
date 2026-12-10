@@ -323,7 +323,8 @@ actor VoiceDelegatorWorkspace {
     case "send_message":
       // One budget for the tool: finding the session, the pick, the prompt.
       let budget = RetryBudget(start.latency.total)
-      let session = try await budget.required { () throws(OpenCodeClientError) in try await target(arguments) }
+      let sessionID = arguments["session_id"] as? String
+      let session = try await budget.required { () throws(OpenCodeClientError) in try await target(sessionID: sessionID) }
       let delivery: OpenCodeDelivery = (arguments["delivery"] as? String) == "queue" ? .queue : .steer
       let attachCallLog = arguments["attach_call_log"] as? Bool ?? false
       if delivery == .steer, let held = await heldByRequest(session, budget: budget) { return held }
@@ -340,7 +341,8 @@ actor VoiceDelegatorWorkspace {
 
     case "send_call_log":
       let budget = RetryBudget(start.latency.total)
-      let session = try await budget.required { () throws(OpenCodeClientError) in try await target(arguments) }
+      let sessionID = arguments["session_id"] as? String
+      let session = try await budget.required { () throws(OpenCodeClientError) in try await target(sessionID: sessionID) }
       let instruction = Self.note(arguments) ?? "Inspect the attached voice call log from this call."
       if let held = await heldByRequest(session, budget: budget) { return held }
       let outcome = try await send(instruction, to: session, delivery: .steer, attachCallLog: true, budget: budget)
@@ -364,7 +366,8 @@ actor VoiceDelegatorWorkspace {
         return Self.json(["error": failure.message, "screenshot_attached": false] as [String: Any])
       }
       let budget = RetryBudget(start.latency.total)
-      let session = try await budget.required { () throws(OpenCodeClientError) in try await target(arguments) }
+      let sessionID = arguments["session_id"] as? String
+      let session = try await budget.required { () throws(OpenCodeClientError) in try await target(sessionID: sessionID) }
       if let held = await heldByRequest(session, budget: budget) { return held }
       var appState = start.appState
       appState?.screen = capture.screen
@@ -940,10 +943,10 @@ actor VoiceDelegatorWorkspace {
   }
 
   private func target(
-    _ arguments: [String: Any], on server: OpenCodeServer? = nil
+    sessionID: String?, on server: OpenCodeServer? = nil
   ) async throws(OpenCodeClientError) -> OpenCodeSession {
     let server = server ?? start.server
-    if let id = arguments["session_id"] as? String, !id.isEmpty {
+    if let id = sessionID, !id.isEmpty {
       return try await client.getSession(server, id)
     }
     guard server.persistenceID == start.server.persistenceID else {
@@ -953,6 +956,12 @@ actor VoiceDelegatorWorkspace {
       throw OpenCodeClientError(message: "The user is on a new session draft in \(Self.folder(start.draftDirectory)); use create_session or pass session_id.")
     }
     return viewing
+  }
+
+  private func target(
+    _ arguments: [String: Any], on server: OpenCodeServer? = nil
+  ) async throws(OpenCodeClientError) -> OpenCodeSession {
+    try await target(sessionID: arguments["session_id"] as? String, on: server)
   }
 
   /// Tools that may look at another saved server: they only read.
