@@ -361,13 +361,12 @@ extension HomeFeature.State {
 
   mutating func syncSeenWatermark(from detail: SessionFeature.State, sessionID: String) {
     guard detail.readsOnView else { return }
-    let sessionViewed = max(
-      locallyViewedMilliseconds[sessionID] ?? 0,
-      detail.viewedIdle[sessionID] ?? 0,
-      sessions.first(where: { $0.id == sessionID })?.viewedMilliseconds ?? 0,
-      detail.session?.viewedMilliseconds ?? 0,
-      detail.session?.idleMilliseconds ?? 0
-    )
+    let localViewed: Int64 = locallyViewedMilliseconds[sessionID] ?? 0
+    let detailViewed: Int64 = detail.viewedIdle[sessionID] ?? 0
+    let listViewed: Int64 = sessions.first(where: { $0.id == sessionID })?.viewedMilliseconds ?? 0
+    let sessionDetailViewed: Int64 = detail.session?.viewedMilliseconds ?? 0
+    let sessionDetailIdle: Int64 = detail.session?.idleMilliseconds ?? 0
+    let sessionViewed = max(localViewed, detailViewed, listViewed, sessionDetailViewed, sessionDetailIdle)
     let sessionViewedMS = sessionViewed > 0 ? sessionViewed : nil
     let lastSeenID: String?
     let viewedMS: Int64?

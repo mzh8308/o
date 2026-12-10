@@ -395,7 +395,7 @@ struct DictationScopeBar: View {
     }
     .background {
       DotScopeView(mode: .dictation(leadingInset: leadingInset(p), trailingInset: trailingInset(p)))
-        .opacity(p.cancelArmed ? 0.28 : 1 - p.cancelProgress * 0.35)
+        .opacity(p.cancelArmed ? 0.28 : 1.0 - Double(p.cancelProgress) * 0.35)
         .padding(.horizontal, -6)
         .padding(.vertical, -6)
         .allowsHitTesting(false)
