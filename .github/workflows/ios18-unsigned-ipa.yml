@@ -55,6 +55,13 @@ jobs:
           # and the main target is ~420k lines of Swift. The default
           # parallelism makes swift-frontend get killed with no diagnostics
           # ("Failed frontend command" and nothing else).
+          #
+          # `-disable-sil-perf-optzns`: Swift 6.3.3's EarlyPerfInliner crashes
+          # (isCallerAndCalleeLayoutConstraintsCompatible) on every generic
+          # class destructor it visits — DotScopeMetalView.Coordinator,
+          # TemplateImageCache.C, and counting. Per-function @_optimize(none)
+          # only moves the crash to the next one, so skip that pass group
+          # wholesale until the toolchain is fixed.
           set -o pipefail
           xcodebuild archive \
             -project OpenCode.xcodeproj \
@@ -65,6 +72,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -jobs 3 \
             SWIFT_COMPILATION_MODE=batch \
+            OTHER_SWIFT_FLAGS='$(inherited) -Xfrontend -disable-sil-perf-optzns' \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" 2>&1 | tee "$RUNNER_TEMP/archive.log"
