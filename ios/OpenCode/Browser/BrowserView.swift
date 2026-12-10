@@ -395,7 +395,9 @@ struct BrowserWebViewHost: UIViewRepresentable {
   }
 
   private func applyInsets(to webView: WKWebView?) {
-    guard let webView else { return }
+    // Obscured-content insets arrived in iOS 26; before it the page already
+    // sits inside the container's safe area.
+    guard let webView, #available(iOS 26.0, *) else { return }
     let obscured = Self.obscuredInsets(insets)
     if webView.obscuredContentInsets != obscured { webView.obscuredContentInsets = obscured }
   }

@@ -225,7 +225,7 @@ private enum LiveLocation {
   private static func address(of placemark: CLPlacemark) -> String? {
     guard let postal = placemark.postalAddress else { return nil }
     let formatter = CNPostalAddressFormatter()
-    formatter.style = .short
+    formatter.style = .mailingAddress
     let text = formatter.string(from: postal)
       .replacingOccurrences(of: "\n", with: ", ")
       .trimmingCharacters(in: .whitespacesAndNewlines)

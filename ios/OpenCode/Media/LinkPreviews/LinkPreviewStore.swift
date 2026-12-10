@@ -142,6 +142,12 @@ nonisolated struct DeferredRetries<Payload> {
 
   let limit: Int
   let retryLimit: Int
+  /// The memberwise initializer would be private (the storage is), so the
+  /// owner declares its own.
+  init(limit: Int, retryLimit: Int) {
+    self.limit = limit
+    self.retryLimit = retryLimit
+  }
   private var entries: [String: Entry] = [:]
   private var order: [String] = []
   private var retries: [String: Int] = [:]
