@@ -65,81 +65,91 @@ extension SessionFeature {
   }
 
   var fullBody: some Reducer<State, Action> {
-    CombineReducers { sessionReducers }
-    // A pending request takes the composer as its answer and gives it back
-    // as it was (D-31 B); paging or switching requests moves the bar's words.
-    .onChange(of: { state -> State.AnswerContext in state.answerContext }) { (old, state: inout State) -> Effect<Action> in
-      reconcileAnswering(from: old, in: &state)
-    }
-    .onChange(of: { state -> Bool in state.composingRetiresStarterPrompts }) { (_, state: inout State) -> Effect<Action> in
-      if state.composingRetiresStarterPrompts { state.starterPrompts = [] }
-      return .none
-    }
-    .onChange(of: { state -> PersistedComposerWatch in state.persistedComposerWatch }) { (old, state: inout State) -> Effect<Action> in
-      reconcilePersistedComposer(from: old, in: &state)
-    }
-    .onChange(of: { state -> PersistedSessionWatch in state.persistedSessionWatch }) { (old, state: inout State) -> Effect<Action> in
-      reconcilePersistedSession(from: old, in: &state)
-    }
-    // Each admission and answer of a voice prompt re-reads the pinned
-    // session and retunes the watchdog, as a typed send and its reply do.
-    // The reply itself lands through the normal transcript path. (Explicit
-    // closure types keep this body within the type checker's budget.)
-    .onChange(of: { state -> [String] in state.voice?.admittedPromptIDs ?? [] }) { (_, state: inout State) -> Effect<Action> in
-      guard let session = state.session, state.voice?.target.sessionID == session.id else { return .none }
-      return .merge(.send(.refreshRequested(.runState)), watchdog(&state))
-    }
-    // The call mirrors whether the family is blocked on a native approval
-    // the call cannot settle.
-    .onChange(of: { state -> Bool? in
-      guard let voice = state.voice, voice.target.sessionID == state.session?.id else { return nil }
-      return state.hasPendingRequests
-    }) { (_, state: inout State) -> Effect<Action> in
-      let needsInput = state.hasPendingRequests
-      state.voice?.targetNeedsInput = needsInput
-      return .none
-    }
-    // A compaction in the call's session drops the delegation header from its
-    // context, so the next delegation explains itself again (D4a).
-    .onChange(of: { state -> VoiceFeature.State.CompactionMark? in state.voiceCompaction }) { (_, state: inout State) -> Effect<Action> in
-      guard let mark = state.voiceCompaction else { return .none }
-      return .send(.voice(.presented(.compactionObserved(mark))))
-    }
-    // The call hears which page is open over the session. Debounced, so a
-    // burst of navigation sends one update; scrolling sends none.
-    .onChange(of: { state -> VoiceViewingPage?? in
-      guard let voice = state.voice, voice.target.sessionID == state.session?.id else { return nil }
-      return .some(state.browser.viewing)
-    }) { (_, state: inout State) -> Effect<Action> in
-      // Nothing to say when the call already knows (a call starting with no page).
-      guard let voice = state.voice else { return .cancel(id: CancelID.voiceViewing) }
-      guard voice.viewing != state.browser.viewing else { return .none }
-      let page = state.browser.viewing
-      let clock = clock
-      return .run { send in
-        try await clock.sleep(for: .milliseconds(600))
-        await send(.voice(.presented(.viewingChanged(page))))
+    let inner = CombineReducers { sessionReducers }
+    return Reduce { state, action in
+      let oldAnswerContext = state.answerContext
+      let oldRetiresStarters = state.composingRetiresStarterPrompts
+      let oldPersistedComposer = state.persistedComposerWatch
+      let oldPersistedSession = state.persistedSessionWatch
+      let oldAdmittedVoice = state.voice?.admittedPromptIDs ?? []
+      let oldVoiceNeedsInput: Bool? = if let voice = state.voice, voice.target.sessionID == state.session?.id {
+        state.hasPendingRequests
+      } else {
+        nil
       }
-      .cancellable(id: CancelID.voiceViewing, cancelInFlight: true)
-    }
-    // A call on a draft creates its session with the draft's model; on a
-    // session, its next delegation applies a pick still waiting.
-    .onChange(of: { state -> OpenCodeModelRef? in state.sendModel }) { (_, state: inout State) -> Effect<Action> in
-      state.syncVoiceModel()
-      let model = state.pendingModel
-      state.sessionSheet?.pendingModel = model
-      return .none
-    }
-    // When the attached session gets a generated or edited title, tell the voice model.
-    .onChange(of: { state -> VoiceSessionName in
-      VoiceSessionName(sessionID: state.voice?.target.sessionID, title: state.voice?.sessionTitle)
-    }) { (old, state: inout State) -> Effect<Action> in
-      guard let sessionID = state.voice?.target.sessionID,
-            old.sessionID == sessionID,
-            let title = state.voice?.sessionTitle,
-            old.title != title
-      else { return .none }
-      return .send(.voice(.presented(.sessionRenamed(title))))
+      let oldVoiceCompaction = state.voiceCompaction
+      let oldVoiceViewing: VoiceViewingPage?? = if let voice = state.voice, voice.target.sessionID == state.session?.id {
+        .some(state.browser.viewing)
+      } else {
+        nil
+      }
+      let oldSendModel = state.sendModel
+      let oldVoiceSessionName = VoiceSessionName(sessionID: state.voice?.target.sessionID, title: state.voice?.sessionTitle)
+
+      var effect = inner._reduce(into: &state, action: action)
+      if oldAnswerContext != state.answerContext {
+        effect = effect.merge(with: reconcileAnswering(from: oldAnswerContext, in: &state))
+      }
+      if oldRetiresStarters != state.composingRetiresStarterPrompts, state.composingRetiresStarterPrompts {
+        state.starterPrompts = []
+      }
+      if oldPersistedComposer != state.persistedComposerWatch {
+        effect = effect.merge(with: reconcilePersistedComposer(from: oldPersistedComposer, in: &state))
+      }
+      if oldPersistedSession != state.persistedSessionWatch {
+        effect = effect.merge(with: reconcilePersistedSession(from: oldPersistedSession, in: &state))
+      }
+      let newAdmittedVoice = state.voice?.admittedPromptIDs ?? []
+      if oldAdmittedVoice != newAdmittedVoice,
+         let session = state.session, state.voice?.target.sessionID == session.id {
+        effect = effect.merge(with: .merge(.send(.refreshRequested(.runState)), watchdog(&state)))
+      }
+      let newVoiceNeedsInput: Bool? = if let voice = state.voice, voice.target.sessionID == state.session?.id {
+        state.hasPendingRequests
+      } else {
+        nil
+      }
+      if oldVoiceNeedsInput != newVoiceNeedsInput {
+        let needsInput = state.hasPendingRequests
+        state.voice?.targetNeedsInput = needsInput
+      }
+      if oldVoiceCompaction != state.voiceCompaction, let mark = state.voiceCompaction {
+        effect = effect.merge(with: .send(.voice(.presented(.compactionObserved(mark)))))
+      }
+      let newVoiceViewing: VoiceViewingPage?? = if let voice = state.voice, voice.target.sessionID == state.session?.id {
+        .some(state.browser.viewing)
+      } else {
+        nil
+      }
+      if oldVoiceViewing != newVoiceViewing {
+        if let voice = state.voice {
+          if voice.viewing != state.browser.viewing {
+            let page = state.browser.viewing
+            let clock = clock
+            effect = effect.merge(with: .run { send in
+              try await clock.sleep(for: .milliseconds(600))
+              await send(.voice(.presented(.viewingChanged(page))))
+            }
+            .cancellable(id: CancelID.voiceViewing, cancelInFlight: true))
+          }
+        } else {
+          effect = effect.merge(with: .cancel(id: CancelID.voiceViewing))
+        }
+      }
+      if oldSendModel != state.sendModel {
+        state.syncVoiceModel()
+        let model = state.pendingModel
+        state.sessionSheet?.pendingModel = model
+      }
+      let newVoiceSessionName = VoiceSessionName(sessionID: state.voice?.target.sessionID, title: state.voice?.sessionTitle)
+      if oldVoiceSessionName != newVoiceSessionName,
+         let sessionID = state.voice?.target.sessionID,
+         oldVoiceSessionName.sessionID == sessionID,
+         let title = state.voice?.sessionTitle,
+         oldVoiceSessionName.title != title {
+        effect = effect.merge(with: .send(.voice(.presented(.sessionRenamed(title)))))
+      }
+      return effect
     }
   }
 
@@ -165,59 +175,69 @@ extension SessionFeature {
   }
 
   var coreReducers: some Reducer<State, Action> {
-    Reduce(reduceCore)
-    .onChange(of: { state -> State.ForegroundWork? in
-      state.offersManualMoveToBackground ? state.foregroundWork : nil
-    }) { (_, state: inout State) -> Effect<Action> in
-      scheduleBackgroundHint(&state)
-    }
-    // One place cancels superseded run-state work: Stop's retries and reads,
-    // the read after a run's end, and Send Now's wake.
-    .onChange(of: { state -> Int in state.runWorkGeneration }) { (old: Int, _: inout State) -> Effect<Action> in
-      .merge(
-        .cancel(id: CancelID.interrupt(old)), .cancel(id: CancelID.interruptSettle(old)),
-        .cancel(id: CancelID.runEndCheck(old)), .cancel(id: CancelID.strandedSteer(old))
-      )
-    }
-    // In the action that starts or ends a run, so the transcript's first
-    // frame after it already has Starting Up or the finale.
-    .onChange(of: { state -> WorkingRun.Signal in state.workingRunSignal }) { (old, state: inout State) -> Effect<Action> in
-      let new = state.workingRunSignal
-      let finale = state.workingRun.finale
-      state.updateWorkingRun(from: old)
-      let next: WorkingRun.Finale? = state.workingRun.finale
-      var event: String?
-      if new.isRunning != old.isRunning {
-        if new.isRunning {
-          event = "start"
-        } else if let next, next != finale {
-          event = next.kind == .pending ? "pending" : "finale"
-        } else {
-          event = "end"
-        }
-      } else if let next, next != finale, finale?.kind == .pending {
-        event = "finale"
+    Reduce { state, action in
+      let oldForegroundWork: State.ForegroundWork? = state.offersManualMoveToBackground ? state.foregroundWork : nil
+      let oldRunWorkGeneration = state.runWorkGeneration
+      let oldWorkingRunSignal = state.workingRunSignal
+
+      var effect = reduceCore(&state, action)
+      let newForegroundWork: State.ForegroundWork? = state.offersManualMoveToBackground ? state.foregroundWork : nil
+      if oldForegroundWork != newForegroundWork {
+        effect = effect.merge(with: scheduleBackgroundHint(&state))
       }
-      if let event { LabMarks.mark("working_run:" + event, sessionID: new.sessionID) }
-      return .none
+      if oldRunWorkGeneration != state.runWorkGeneration {
+        effect = effect.merge(with: .merge(
+          .cancel(id: CancelID.interrupt(oldRunWorkGeneration)),
+          .cancel(id: CancelID.interruptSettle(oldRunWorkGeneration)),
+          .cancel(id: CancelID.runEndCheck(oldRunWorkGeneration)),
+          .cancel(id: CancelID.strandedSteer(oldRunWorkGeneration))
+        ))
+      }
+      if oldWorkingRunSignal != state.workingRunSignal {
+        let new = state.workingRunSignal
+        let finale = state.workingRun.finale
+        state.updateWorkingRun(from: oldWorkingRunSignal)
+        let next: WorkingRun.Finale? = state.workingRun.finale
+        var event: String?
+        if new.isRunning != oldWorkingRunSignal.isRunning {
+          if new.isRunning {
+            event = "start"
+          } else if let next, next != finale {
+            event = next.kind == .pending ? "pending" : "finale"
+          } else {
+            event = "end"
+          }
+        } else if let next, next != finale, finale?.kind == .pending {
+          event = "finale"
+        }
+        if let event { LabMarks.mark("working_run:" + event, sessionID: new.sessionID) }
+      }
+      return effect
     }
   }
 
   var streamChain: some Reducer<State, Action> {
-    coreReducers
-    // A queued send's message started with its pick still waiting.
-    .onChange(of: { state -> OpenCodeModelRef? in state.queuedPickDue }) { (_, state: inout State) -> Effect<Action> in
-      applyDueModelPick(&state)
-    }
-    .onChange(of: { state -> String? in state.queuedAgentPickDue }) { (_, state: inout State) -> Effect<Action> in applyDueAgentPick(&state) }
-    // A run starting or settling, a request or a queued message, the
-    // stream's health: running timers move to the cadence that now fits.
-    .onChange(of: { state -> State.TimedReadCadence in state.timedReadCadence }) { (old, state: inout State) -> Effect<Action> in
-      let new = state.timedReadCadence
-      return .merge(
-        old.pendingWork != new.pendingWork ? retunePendingWork(&state) : .none,
-        old.watchdog != new.watchdog && state.watchdogSchedule != nil ? watchdog(&state) : .none
-      )
+    let core = coreReducers
+    return Reduce { state, action in
+      let oldQueuedPickDue = state.queuedPickDue
+      let oldQueuedAgentPickDue = state.queuedAgentPickDue
+      let oldTimedReadCadence = state.timedReadCadence
+
+      var effect = core._reduce(into: &state, action: action)
+      if oldQueuedPickDue != state.queuedPickDue {
+        effect = effect.merge(with: applyDueModelPick(&state))
+      }
+      if oldQueuedAgentPickDue != state.queuedAgentPickDue {
+        effect = effect.merge(with: applyDueAgentPick(&state))
+      }
+      let newTimedReadCadence = state.timedReadCadence
+      if oldTimedReadCadence != newTimedReadCadence {
+        effect = effect.merge(with: .merge(
+          oldTimedReadCadence.pendingWork != newTimedReadCadence.pendingWork ? retunePendingWork(&state) : .none,
+          oldTimedReadCadence.watchdog != newTimedReadCadence.watchdog && state.watchdogSchedule != nil ? watchdog(&state) : .none
+        ))
+      }
+      return effect
     }
   }
 

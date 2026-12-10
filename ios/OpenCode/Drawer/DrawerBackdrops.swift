@@ -73,16 +73,21 @@ struct DrawerHeaderBackdrop: View {
           .opacity(clampedReveal)
       } else {
         ZStack(alignment: .top) {
-          DrawerEdgeBlur(
-            fadeStart: header / height, height: height,
-            radius: DrawerTunables.blurRadius.value * CGFloat(clampedReveal), curve: curve
-          )
+          if #available(iOS 26.0, *) {
+            DrawerEdgeBlur(
+              fadeStart: header / height, height: height,
+              radius: DrawerTunables.blurRadius.value * CGFloat(clampedReveal), curve: curve
+            )
+          }
           LinearGradient(
             stops: Self.stops(
               background: background,
               safeStop: safeStop,
               washStop: washStop,
-              washOpacity: DrawerTunables.washOpacity.value,
+              washOpacity: {
+                if #available(iOS 26.0, *) { return DrawerTunables.washOpacity.value }
+                return max(DrawerTunables.washOpacity.value, 0.94)
+              }(),
               curve: curve
             ),
             startPoint: .top,

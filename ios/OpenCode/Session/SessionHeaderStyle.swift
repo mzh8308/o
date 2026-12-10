@@ -145,18 +145,36 @@ nonisolated struct SessionHeaderStyle: Equatable, Codable, Sendable {
       let solid = Appearance(opacity: 1, fadeStart: header, fadeEnd: contentTop, fadeIn: 0)
       return Resolved(blur: .none, backdrop: solid, contentTop: contentTop, header: header)
     }
+    let majorOS = Int(environment.osVersion.split(separator: ".").first ?? "") ?? 0
+    let isPreIOS26 = majorOS > 0 && majorOS < 26 && !environment.forceAppBlur
     let blur: Resolved.Blur
     if let pocketExtension {
       let pocket = max(header + pocketExtension, 0)
-      blur = Self.usesAppBlur(osVersion: environment.osVersion, forced: environment.forceAppBlur)
-        ? .app(Resolved.AppBlur(fadeStart: max(pocket - 12, 0), fadeEnd: pocket + 16))
-        : .system(Resolved.SystemEdge(pocket: pocket, isHard: hairline))
+      if isPreIOS26 {
+        // On iOS 18, private `variableBlur` leaves a cloudy gray smudge over
+        // scrolled text; use a clean canvas-colored smoothstep wash instead.
+        blur = .none
+      } else {
+        blur = Self.usesAppBlur(osVersion: environment.osVersion, forced: environment.forceAppBlur)
+          ? .app(Resolved.AppBlur(fadeStart: max(pocket - 12, 0), fadeEnd: pocket + 16))
+          : .system(Resolved.SystemEdge(pocket: pocket, isHard: hairline))
+      }
     } else {
       blur = .none
     }
     var backdrop = environment.isDark ? dark : light
     backdrop.fadeStart += header
     backdrop.fadeEnd += header
+    if isPreIOS26, pocketExtension != nil, backdrop.opacity <= 0, backdrop.blur == nil {
+      backdrop = Appearance(
+        opacity: 0.96,
+        fadeStart: max(header - 4, 0),
+        fadeEnd: header + 22,
+        curve: .smoothstep,
+        blur: nil,
+        fadeIn: 16
+      )
+    }
     if environment.increaseContrast {
       backdrop.opacity = max(backdrop.opacity, 0.9)
       backdrop.fadeStart = max(backdrop.fadeStart, header)

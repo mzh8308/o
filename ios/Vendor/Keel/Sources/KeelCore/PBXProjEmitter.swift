@@ -603,6 +603,7 @@ public enum PBXProjEmitter {
         \t\t\tknownRegions = (
         \t\t\t\tBase,
         \t\t\t\ten,
+        \t\t\t\t"zh-Hans",
         \t\t\t);
         \t\t\tmainGroup = \(mainGroupID);
         \t\t\tminimizedProjectReferenceProxies = 1;\(pkgRefsSection)

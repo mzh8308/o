@@ -37,33 +37,32 @@ extension HomeFeature {
   }
 
   var fullBody: some Reducer<State, Action> {
-    // What’s New read on the pushed page is seen once the page closes, so
-    // its dots stay while you read and the drawer's row leaves on the way
-    // back. One watch over every way it closes: a binding or an action.
-    CombineReducers { homeReducers }
-      .onChange(of: \.isSettingsShown) { _, state in
-        state.closesWhatsNew ? .send(.whatsNew(.closed)) : .none
+    let inner = CombineReducers { homeReducers }
+    return Reduce { state, action in
+      let oldSettingsShown = state.isSettingsShown
+      let oldSearch = state.search
+      let oldTranscriptCover = state.transcriptCoverIsStale
+      let oldPollingPause = state.pollingPauseIsStale
+      let oldStreamFocus = state.streamFocusSessionIDs
+
+      var effect = inner._reduce(into: &state, action: action)
+      if oldSettingsShown != state.isSettingsShown, state.closesWhatsNew {
+        effect = effect.merge(with: .send(.whatsNew(.closed)))
       }
-      .onChange(of: \.search) { _, state in
-        sessionSearchChanged(&state)
+      if oldSearch != state.search {
+        effect = effect.merge(with: sessionSearchChanged(&state))
       }
-      // Only the screen on top shows its transcript: a subagent pushed over
-      // it, its browser or Settings covers it (what arrives is new there).
-      .onChange(of: \.transcriptCoverIsStale) { _, state in
+      if oldTranscriptCover != state.transcriptCoverIsStale {
         state.syncTranscriptCover()
-        return .none
       }
-      // A covered screen's timers stop until it's back (`syncPollingPause`).
-      .onChange(of: \.pollingPauseIsStale) { _, state in
-        state.syncPollingPause()
+      if oldPollingPause != state.pollingPauseIsStale {
+        effect = effect.merge(with: state.syncPollingPause())
       }
-      // The stream sheds other sessions' deltas under load, never these.
-      // Watched over all of Home, so Catch Up reconciling to another card
-      // counts too.
-      .onChange(of: \.streamFocusSessionIDs) { _, state in
+      if oldStreamFocus != state.streamFocusSessionIDs {
         eventStreamFocus.publish(sceneWindow.id, state.streamFocusSessionIDs)
-        return .none
       }
+      return effect
+    }
   }
 
   @ReducerBuilder<State, Action>
@@ -72,6 +71,7 @@ extension HomeFeature {
     let tracesFeature = TraceUploadsFeature()
 #endif
     let whatsNewFeature = WhatsNewFeature()
+    let detail = detailReducer
     BindingReducer()
 #if !APP_STORE
     Scope(\.traces, action: \.traces) { tracesFeature }
@@ -89,29 +89,38 @@ extension HomeFeature {
     }
 
     // In-App Notices follow Home's live state, never the push.
-    detailReducer
-    .onChange(of: { (state: State) -> InAppNoticeInput in noticeInput(state) }) { (old: InAppNoticeInput, state: inout State) -> Effect<Action> in
-      inAppNoticeSignalChanged(from: old, to: noticeInput(state), state: &state)
-    }
-    // A session on screen clears its delivered notifications.
-    .onChange(of: { (state: State) -> State.Viewing in state.viewing }) { (_: State.Viewing, state: inout State) -> Effect<Action> in
-      let threads = state.viewedNotificationThreads
-      guard !threads.isEmpty else { return .none }
-      let deliveredNotifications = deliveredNotifications
-      return .run { _ in await deliveredNotifications.removeAll(threads) }
-    }
-    // A request answered on any device clears its needs-input notifications.
-    .onChange(of: { (state: State) -> Set<String> in state.attentionSessionIDs }) { (old: Set<String>, state: inout State) -> Effect<Action> in
-      let answered = old.subtracting(state.attentionSessionIDs)
-      guard !answered.isEmpty, state.isConnected else { return .none }
-      let deliveredNotifications = deliveredNotifications
-      return .run { _ in await deliveredNotifications.removeNeedsInput(answered) }
-    }
-    // The icon's badge counts what Catch Up holds.
-    .onChange(of: \.appBadgePublication) { old, state in
-      let next = state.appBadgePublication.ledger
-      guard next != old.ledger else { return .none }
-      return publishAppBadge(state, ledger: next)
+    Reduce { state, action in
+      let oldNoticeInput = noticeInput(state)
+      let oldViewing = state.viewing
+      let oldAttention = state.attentionSessionIDs
+      let oldBadge = state.appBadgePublication
+
+      var effect = detail._reduce(into: &state, action: action)
+      let newNoticeInput = noticeInput(state)
+      if oldNoticeInput != newNoticeInput {
+        effect = effect.merge(with: inAppNoticeSignalChanged(from: oldNoticeInput, to: newNoticeInput, state: &state))
+      }
+      if oldViewing != state.viewing {
+        let threads = state.viewedNotificationThreads
+        if !threads.isEmpty {
+          let deliveredNotifications = deliveredNotifications
+          effect = effect.merge(with: .run { _ in await deliveredNotifications.removeAll(threads) })
+        }
+      }
+      if oldAttention != state.attentionSessionIDs {
+        let answered = oldAttention.subtracting(state.attentionSessionIDs)
+        if !answered.isEmpty, state.isConnected {
+          let deliveredNotifications = deliveredNotifications
+          effect = effect.merge(with: .run { _ in await deliveredNotifications.removeNeedsInput(answered) })
+        }
+      }
+      if oldBadge != state.appBadgePublication {
+        let next = state.appBadgePublication.ledger
+        if next != oldBadge.ledger {
+          effect = effect.merge(with: publishAppBadge(state, ledger: next))
+        }
+      }
+      return effect
     }
 
     // Whatever replaced the detail an uncached tap's read belongs to (New
@@ -182,98 +191,86 @@ extension HomeFeature {
   var detailReducer: some Reducer<State, Action> {
     let chain = detailChain
     return Reduce { state, action in
+      let oldShareTargets = state.shareTargetsPublication
+      let oldHasSharedSend = state.sessionDetail?.sharedSend != nil
+
+      var effect: Effect<Action>
       // A popped subagent's view stays in SessionPageStack for its exit
       // animation, and async UI callbacks or queued forwards can land after
       // its state has left subagentStack. Drop them before `.forEach`.
       if case let .subagentStack(.element(id, _)) = action, state.subagentStack[id: id] == nil {
-        return .none
+        effect = .none
+      } else if case .sessionDetail = action, state.sessionDetail == nil {
+        effect = .none
+      } else {
+        effect = chain._reduce(into: &state, action: action)
       }
-      if case .sessionDetail = action, state.sessionDetail == nil {
-        return .none
+      if oldShareTargets != state.shareTargetsPublication, state.hasConnected {
+        shareInbox.publishTargets(state.shareTargetsPublication)
       }
-      return chain._reduce(into: &state, action: action)
-    }
-    // The share sheet offers what the drawer does, kept current for a share
-    // sheet opened over the app (an iPad's other app, or the app's own).
-    // The client builds the targets off the main actor and writes only a change.
-    .onChange(of: { (state: State) -> ShareTargetsPublication in state.shareTargetsPublication }) { (_: ShareTargetsPublication, state: inout State) -> Effect<Action> in
-      guard state.hasConnected else { return .none }
-      shareInbox.publishTargets(state.shareTargetsPublication)
-      return .none
-    }
-    // A Send Later share sends itself once its composer has it.
-    .onChange(of: { (state: State) -> Bool in state.sessionDetail?.sharedSend != nil }) { (_: Bool, state: inout State) -> Effect<Action> in
-      guard state.sessionDetail?.sharedSend != nil else { return .none }
-      return .send(.sessionDetail(.presented(.sharedSendRequested)))
+      let newHasSharedSend = state.sessionDetail?.sharedSend != nil
+      if oldHasSharedSend != newHasSharedSend, newHasSharedSend {
+        effect = effect.merge(with: .send(.sessionDetail(.presented(.sharedSendRequested))))
+      }
+      return effect
     }
   }
 
   /// Home's own actions, the open session's, and what follows the open
   /// session (its page, call, recording, and what Home publishes).
   var detailChain: some Reducer<State, Action> {
-    // Two named halves: one chain of every modifier took the type checker
-    // over ten seconds.
-    detailSessions
-    // Whoever moves a live call (the drawer, New Session, a draft's project)
-    // only edits its target; the voice model hears about it here.
-    .onChange(of: { (state: State) -> VoiceFeature.State.Placement? in
-      state.sessionDetail?.voice?.placement
-    }) { (old: VoiceFeature.State.Placement?, state: inout State) -> Effect<Action> in
-      guard let old, let new = state.sessionDetail?.voice?.placement else { return .none }
-      // Releasing what was let go clears it; that alone isn't a move.
-      guard old.target != new.target || !new.abandonedCallIDs.isEmpty else { return .none }
-      return .send(.sessionDetail(.presented(.voice(.presented(.targetChanged)))))
-    }
-    // The Live Activity follows the call wherever it moves; it is pushed
-    // only when what it shows changes, never per second.
-    .onChange(of: { (state: State) -> VoiceLiveActivity.Call? in
-      state.sessionDetail?.voice.map(VoiceLiveActivity.Call.init)
-    }) { (_: VoiceLiveActivity.Call?, state: inout State) -> Effect<Action> in
-      let call = state.sessionDetail?.voice.map(VoiceLiveActivity.Call.init)
-      let content = VoiceLiveActivity.content(for: call, previous: state.voiceCallActivity, now: now)
-      guard content != state.voiceCallActivity else { return .none }
-      state.voiceCallActivity = content
-      let attributes = call.map(VoiceLiveActivity.attributes)
-      let voiceLiveActivity = voiceLiveActivity
-      return .run { _ in await voiceLiveActivity.update(content, attributes) }
-    }
-    // Siri, Shortcuts, quick actions and Spotlight offer what the drawer does.
-    .onChange(of: { (state: State) -> SystemPublication in state.systemPublication }) { (_: SystemPublication, state: inout State) -> Effect<Action> in
-      publishToSystem(state)
-      return .none
-    }
-    // The call's delegator reads what the drawer shows from here.
-    .onChange(of: { (state: State) -> State.VoiceSessionBoardInput? in state.voiceSessionBoardInput }) { (_: State.VoiceSessionBoardInput?, state: inout State) -> Effect<Action> in
-      voiceSessionBoard.publish(state.voiceSessionBoard)
-      return .none
-    }
-    // The recording's Live Activity follows it across sessions, pushed only
-    // when what it shows changes. A call starting stops the recording, and
-    // the call's own activity takes over.
-    .onChange(of: { (state: State) -> DictationLiveActivity.Recording? in
-      DictationLiveActivity.recording(in: state.recordingDetail)
-    }) { (_: DictationLiveActivity.Recording?, state: inout State) -> Effect<Action> in
-      let recording = DictationLiveActivity.recording(in: state.recordingDetail)
-      let content = DictationLiveActivity.content(for: recording, previous: state.dictationActivity, now: now)
-      guard content != state.dictationActivity else { return .none }
-      state.dictationActivity = content
-      let attributes = recording.map { DictationActivityAttributes(serverID: $0.serverID) }
-      let dictationLiveActivity = dictationLiveActivity
-      return .run { _ in await dictationLiveActivity.update(content, attributes) }
-    }
-    // A run a send started follows its session's state here, from wherever
-    // it changes (stream, snapshots, the open screen, the background wait).
-    .onChange(of: { (state: State) -> SessionLiveActivity.Run? in state.sessionActivityRun }) { (_: SessionLiveActivity.Run?, state: inout State) -> Effect<Action> in
-      syncSessionActivity(&state)
-    }
-    .onChange(of: { (state: State) -> [String: State.Indicator] in
-      LabMarks.isEnabled ? state.sessionIndicators : [:]
-    }) { (old: [String: State.Indicator], state: inout State) -> Effect<Action> in
-      let current = state.sessionIndicators
-      for (sessionID, indicator) in current where old[sessionID] != indicator {
-        LabMarks.mark("indicator:\(indicator.labMarkName)", sessionID: sessionID)
+    let sessions = detailSessions
+    return Reduce { state, action in
+      let oldPlacement = state.sessionDetail?.voice?.placement
+      let oldVoiceCall = state.sessionDetail?.voice.map(VoiceLiveActivity.Call.init)
+      let oldSystemPub = state.systemPublication
+      let oldBoardInput = state.voiceSessionBoardInput
+      let oldRecording = DictationLiveActivity.recording(in: state.recordingDetail)
+      let oldActivityRun = state.sessionActivityRun
+      let oldIndicators: [String: State.Indicator] = LabMarks.isEnabled ? state.sessionIndicators : [:]
+
+      var effect = sessions._reduce(into: &state, action: action)
+      let newPlacement = state.sessionDetail?.voice?.placement
+      if oldPlacement != newPlacement, let old = oldPlacement, let new = newPlacement,
+         old.target != new.target || !new.abandonedCallIDs.isEmpty {
+        effect = effect.merge(with: .send(.sessionDetail(.presented(.voice(.presented(.targetChanged))))))
       }
-      return .none
+      let newVoiceCall = state.sessionDetail?.voice.map(VoiceLiveActivity.Call.init)
+      if oldVoiceCall != newVoiceCall {
+        let content = VoiceLiveActivity.content(for: newVoiceCall, previous: state.voiceCallActivity, now: now)
+        if content != state.voiceCallActivity {
+          state.voiceCallActivity = content
+          let attributes = newVoiceCall.map(VoiceLiveActivity.attributes)
+          let voiceLiveActivity = voiceLiveActivity
+          effect = effect.merge(with: .run { _ in await voiceLiveActivity.update(content, attributes) })
+        }
+      }
+      if oldSystemPub != state.systemPublication {
+        publishToSystem(state)
+      }
+      if oldBoardInput != state.voiceSessionBoardInput {
+        voiceSessionBoard.publish(state.voiceSessionBoard)
+      }
+      let newRecording = DictationLiveActivity.recording(in: state.recordingDetail)
+      if oldRecording != newRecording {
+        let content = DictationLiveActivity.content(for: newRecording, previous: state.dictationActivity, now: now)
+        if content != state.dictationActivity {
+          state.dictationActivity = content
+          let attributes = newRecording.map { DictationActivityAttributes(serverID: $0.serverID) }
+          let dictationLiveActivity = dictationLiveActivity
+          effect = effect.merge(with: .run { _ in await dictationLiveActivity.update(content, attributes) })
+        }
+      }
+      if oldActivityRun != state.sessionActivityRun {
+        effect = effect.merge(with: syncSessionActivity(&state))
+      }
+      let newIndicators: [String: State.Indicator] = LabMarks.isEnabled ? state.sessionIndicators : [:]
+      if oldIndicators != newIndicators {
+        for (sessionID, indicator) in newIndicators where oldIndicators[sessionID] != indicator {
+          LabMarks.mark("indicator:\(indicator.labMarkName)", sessionID: sessionID)
+        }
+      }
+      return effect
     }
   }
 
@@ -314,47 +311,47 @@ extension HomeFeature {
   /// Home's own actions, the open session and its pushed subagents, and the
   /// pages and recordings those take with them when they go.
   var detailSessions: some Reducer<State, Action> {
-    detailSessionsCore
-    // A pushed subagent that leaves takes its page with it, and a recording
-    // still running there stops (its words wait in its parked composer).
-    .onChange(of: { (state: State) -> [Int: StackLeftovers] in
-      state.subagentStack.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: state.subagentStack.map { ($0.id, StackLeftovers($0)) })
-    }) { (old: [Int: StackLeftovers], state: inout State) -> Effect<Action> in
-      let remaining = Set(state.subagentStack.ids)
-      let gone = old.filter { !remaining.contains($0.key) }.map(\.value)
-      guard !gone.isEmpty else { return .none }
-      let dictation = dictation
-      return .merge(
-        gone.compactMap(\.pageID).map { discardPage($0) } + gone.compactMap(\.livePress).map { press -> Effect<Action> in
-          .run { _ in await dictation.cancel(press) }
+    let core = detailSessionsCore
+    return Reduce { state, action in
+      let oldLeftovers: [Int: StackLeftovers] = state.subagentStack.isEmpty
+        ? [:]
+        : Dictionary(uniqueKeysWithValues: state.subagentStack.map { ($0.id, StackLeftovers($0)) })
+      let oldVisibleScreen = state.visibleScreen
+      let oldBrowserPageID = state.sessionDetail?.browser.pageID
+      let wasInFlight = state.isInitialTranscriptInFlight
+
+      var effect = core._reduce(into: &state, action: action)
+      let newLeftovers: [Int: StackLeftovers] = state.subagentStack.isEmpty
+        ? [:]
+        : Dictionary(uniqueKeysWithValues: state.subagentStack.map { ($0.id, StackLeftovers($0)) })
+      if oldLeftovers != newLeftovers {
+        let remaining = Set(state.subagentStack.ids)
+        let gone = oldLeftovers.filter { !remaining.contains($0.key) }.map(\.value)
+        if !gone.isEmpty {
+          let dictation = dictation
+          effect = effect.merge(with: .merge(
+            gone.compactMap(\.pageID).map { discardPage($0) } + gone.compactMap(\.livePress).map { press -> Effect<Action> in
+              .run { _ in await dictation.cancel(press) }
+            }
+          ))
         }
-      )
-    }
-    // A link tap waits on the system only while the screen it was tapped on
-    // stays the one on screen. Whatever changes that (another session, a
-    // subagent pushed or popped, a family switch in place, Catch Up moving
-    // to another card or running out) drops the tap: its answer must open
-    // nothing. Only the screen that was on top can hold one (a screen
-    // beneath dropped its tap when covered), and a screen that left ended
-    // its own effects.
-    .onChange(of: \.visibleScreen) { (old: VisibleScreen, state: inout State) -> Effect<Action> in
-      guard let id = old.navigationID else { return .none }
-      if old.stackDepth > 0 {
-        guard state.subagentStack[id: id]?.linkProbe != nil else { return .none }
-        return .send(.subagentStack(.element(id: id, action: .visibleScreenChanged)))
       }
-      guard state.sessionDetail?.navigationID == id, state.sessionDetail?.linkProbe != nil else { return .none }
-      return .send(.sessionDetail(.presented(.visibleScreenChanged)))
-    }
-    // A session replaced on screen (the drawer, New Session, Catch Up, a
-    // delete) or one that left takes its in-app browser page with it.
-    .onChange(of: { (state: State) -> UUID? in state.sessionDetail?.browser.pageID }) { (old: UUID?, state: inout State) -> Effect<Action> in
-      guard let old, old != state.sessionDetail?.browser.pageID else { return .none }
-      return discardPage(old)
-    }
-    .onChange(of: \.isInitialTranscriptInFlight) { (wasInFlight: Bool, state: inout State) -> Effect<Action> in
-      guard wasInFlight, !state.isInitialTranscriptInFlight else { return .none }
-      return settleForegroundTranscriptLoad(&state)
+      if oldVisibleScreen != state.visibleScreen, let id = oldVisibleScreen.navigationID {
+        if oldVisibleScreen.stackDepth > 0 {
+          if state.subagentStack[id: id]?.linkProbe != nil {
+            effect = effect.merge(with: .send(.subagentStack(.element(id: id, action: .visibleScreenChanged))))
+          }
+        } else if state.sessionDetail?.navigationID == id, state.sessionDetail?.linkProbe != nil {
+          effect = effect.merge(with: .send(.sessionDetail(.presented(.visibleScreenChanged))))
+        }
+      }
+      if oldBrowserPageID != state.sessionDetail?.browser.pageID, let old = oldBrowserPageID {
+        effect = effect.merge(with: discardPage(old))
+      }
+      if wasInFlight != state.isInitialTranscriptInFlight, wasInFlight, !state.isInitialTranscriptInFlight {
+        effect = effect.merge(with: settleForegroundTranscriptLoad(&state))
+      }
+      return effect
     }
   }
 }

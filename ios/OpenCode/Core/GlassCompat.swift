@@ -161,6 +161,7 @@ private struct OCGlassModifier<S: Shape>: ViewModifier {
   let shape: S
 
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+  @Environment(\.colorScheme) private var colorScheme
 
   func body(content: Content) -> some View {
     content.background {
@@ -171,11 +172,22 @@ private struct OCGlassModifier<S: Shape>: ViewModifier {
           if reduceTransparency {
             shape.fill(Color(.secondarySystemBackground))
           } else {
-            shape.fill(Material.regularMaterial)
+            shape.fill(Material.ultraThinMaterial)
+            shape.fill(
+              colorScheme == .dark
+                ? Color.white.opacity(0.08)
+                : Color.white.opacity(0.72)
+            )
           }
           if let tintColor = glass.tintColor {
             shape.fill(tintColor)
           }
+          shape.stroke(
+            colorScheme == .dark
+              ? Color.white.opacity(0.16)
+              : Color.black.opacity(0.09),
+            lineWidth: 0.5
+          )
         }
       }
     }

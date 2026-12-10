@@ -16,7 +16,7 @@ struct SettingsRow: View {
 
   var body: some View {
     LabeledContent {
-      if let value { Text(value) }
+      if let value { Text(LocalizedStringKey(value)) }
     } label: {
       label
     }
@@ -25,7 +25,7 @@ struct SettingsRow: View {
   /// Picker labels use the same icon without nesting another LabeledContent.
   var label: some View {
     Label {
-      Text(title)
+      Text(LocalizedStringKey(title))
     } icon: {
       SettingsIcon(symbol: symbol, color: color)
     }
@@ -82,13 +82,13 @@ struct SettingsMenuRow<Selection: Hashable, Options: View>: View {
   }
 
   private var label: some View {
-    Text(title)
+    Text(LocalizedStringKey(title))
       .foregroundStyle(.primary)
   }
 
   private var valueLabel: some View {
     HStack(spacing: 5) {
-      Text(value)
+      Text(LocalizedStringKey(value))
         .foregroundStyle(.secondary)
         .lineLimit(1)
       Image(systemName: "chevron.up.chevron.down")
